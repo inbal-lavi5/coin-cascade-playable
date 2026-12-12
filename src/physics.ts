@@ -11,6 +11,7 @@ export interface Disc {
   r: number;
   mass: number;
   kind: 'coin' | 'tower';
+  gem?: boolean;          // a coloured gem: looks different and is worth more
   fallen: boolean;
 }
 

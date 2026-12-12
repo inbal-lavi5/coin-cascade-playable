@@ -24,6 +24,9 @@ export function makeBoard(seed = 7): Board {
   }
   // A few loose coins right at the lip: the first taps spill them, so the player wins something early.
   for (const x of [-3.9, -2.8, 2.9, 3.9]) world.add(x + (rand() - 0.5) * 0.3, L - 0.6);
+  // Sprinkle a few gems through the field for colour and bigger rewards.
+  const coins = world.discs.filter(d => d.kind === 'coin');
+  for (let i = 0; i < 6; i++) coins[Math.floor(rand() * coins.length)].gem = true;
   const tower = world.add(0.2, L - 1.0, 'tower');
   // Let the pile settle so overlaps are gone before the first frame.
   for (let i = 0; i < 60; i++) world.step(0);

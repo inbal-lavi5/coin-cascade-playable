@@ -113,3 +113,61 @@ export function ctaPop() {
   const t = ctx.currentTime;
   tone(880, t, 0.15, 'triangle', 0.2, 1.5);
 }
+
+/** Air whoosh as a coin drops in. */
+export function whoosh() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const len = Math.floor(ctx.sampleRate * 0.25);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const ch = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const f = ctx.createBiquadFilter();
+  f.type = 'bandpass'; f.Q.value = 2;
+  f.frequency.setValueAtTime(600, t);
+  f.frequency.exponentialRampToValueAtTime(3500, t + 0.22);
+  const g = ctx.createGain(); g.gain.value = 0.12;
+  src.connect(f).connect(g).connect(master);
+  src.start(t);
+}
+
+/** Wooden creak: the tower is about to go. */
+export function creak() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  tone(95, t, 0.5, 'sawtooth', 0.08, 0.7);
+  tone(140, t + 0.12, 0.4, 'sawtooth', 0.05, 0.8);
+}
+
+/** Heavy impact for the tower hitting the tray. */
+export function boom() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  tone(55, t, 1.1, 'sine', 0.8, 0.45);
+  tone(110, t, 0.4, 'triangle', 0.3, 0.5);
+  noise(t, 0.6, 0.6, 1800, 120);
+}
+
+/** Bright chime for a gem. */
+export function gem() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  [1568, 2093, 2637].forEach((f, i) => tone(f, t + i * 0.05, 0.5, 'sine', 0.12));
+}
+
+/** Heartbeat thump used during the slow-motion moment. */
+export function heartbeat() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  tone(60, t, 0.18, 'sine', 0.6, 0.6);
+  tone(55, t + 0.2, 0.2, 'sine', 0.45, 0.6);
+}
+
+/** Coin landing in the tray pile: quieter clink with a little "chunk". */
+export function pileClink() {
+  if (!ctx) return;
+  tone(300 + Math.random() * 80, ctx.currentTime, 0.05, 'triangle', 0.06, 0.6);
+  clink(0.35);
+}

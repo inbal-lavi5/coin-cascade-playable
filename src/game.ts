@@ -1,7 +1,7 @@
 import { Application, Container, Graphics, Sprite, Text, Texture, TextStyleOptions } from 'pixi.js';
 import gsap from 'gsap';
 import { TABLE, Disc } from './physics';
-import { makeBoard, Board } from './scenario';
+import { makeBoard, Board, rng } from './scenario';
 import { AdConfig } from './config';
 import * as sfx from './audio';
 import { track } from './analytics';
@@ -9,53 +9,70 @@ import { openStore } from './mraid';
 
 type State = 'waiting' | 'play' | 'win' | 'end';
 
-interface Particle { s: Sprite; vx: number; vy: number; spin: number; life: number; floor: number }
+/** A coin that is no longer on the table: falling into the tray, bursting out, or raining from the sky. */
+interface Particle {
+  s: Sprite; vx: number; vy: number; spin: number; life: number;
+  mode: 'tray' | 'rain';
+  bounced: boolean; settled: boolean;
+}
 
-let FORE = 0.62;          // how much the table is squashed vertically (fake perspective); adapts to screen shape
 const BACK_SCALE = 0.72;  // far end of the table is drawn smaller than the near end
 const STEP = 1 / 120;     // physics step
 const AD_TIMEOUT = 28;    // seconds: go to the end card even if the player stops playing
+const COIN_VALUE = 10, GEM_VALUE = 100, BIG_WIN = 5000;
 
 export class Game {
   private board: Board;
   private state: State = 'waiting';
+  // layers (back to front)
   private root = new Container();
-  private shake = new Container();
+  private bg = new Graphics();
+  private bokeh = new Container();
+  private cam = new Container();          // everything the camera zooms and shakes
+  private cabinet = new Graphics();
+  private bulbs = new Container();
   private tableG = new Graphics();
   private coins = new Container();
   private fx = new Container();
+  private trayFront = new Graphics();
+  private rainLayer = new Container();
   private hud = new Container();
-  private end = new Container();
   private flash = new Graphics();
+  private end = new Container();
+  // objects
   private sprites = new Map<number, Sprite>();
   private tower = new Container();
   private towerCoins: Sprite[] = [];
   private particles: Particle[] = [];
-  private coinTex!: Texture;
-  private bigCoinTex!: Texture;
+  private pile: Sprite[] = [];
+  private buckets: number[] = [];
+  private tex: Record<'coin' | 'big' | 'gem' | 'star', Texture> = {} as any;
   private hand = new Container();
   private hook!: Text;
   private winText!: Text;
-  private winLabel!: Text;
+  private signTitle!: Text;
   private win = { value: 0 };
   private shown = 0;
-  private taps = 0;
-  private lastTap = 0;
-  private lastDrop = -1;
-  private clock = 0;
-  private acc = 0;
-  private shakeAmt = 0;
+  // timing
+  private taps = 0; private lastTap = 0; private lastDrop = -1;
+  private clock = 0; private acc = 0; private timeScale = 1; private frozen = false;
+  private shakeAmt = 0; private nextGlint = 0; private almostShown = false; private lastPileSound = 0;
+  private camState = { zoom: 1, fx: 0, fy: 0 };
   // layout
-  private k = 1; private cx = 0; private top = 0; private w = 0; private h = 0; private u = 1;
+  private k = 1; private fore = 0.62; private cx = 0; private top = 0; private w = 0; private h = 0; private u = 1;
+  private tray = { left: 0, right: 0, top: 0, floor: 0 };
+  private sign = { x: 0, y: 0, w: 0, h: 0 };
+  private hookY = 0; private wide = false;
 
   constructor(private app: Application, private cfg: AdConfig) {
     this.board = makeBoard();
     this.board.world.onFall = d => this.onFall(d);
     this.makeTextures();
-    this.shake.addChild(this.tableG, this.coins, this.fx);
     this.coins.sortableChildren = true;
-    this.root.addChild(this.shake, this.hud, this.flash, this.end);
+    this.cam.addChild(this.cabinet, this.bulbs, this.tableG, this.coins, this.fx, this.trayFront);
+    this.root.addChild(this.bg, this.bokeh, this.cam, this.rainLayer, this.hud, this.flash, this.end);
     app.stage.addChild(this.root);
+    this.buildBokeh();
     this.buildTower();
     this.buildHud();
     this.layout();
@@ -80,53 +97,194 @@ export class Game {
     sfx.setAudioPaused(p);
   }
 
-  // ---------- textures ----------
+  // =====================================================================
+  // Textures, all drawn in code
+  // =====================================================================
   private coinGraphic(rx: number) {
     const c = this.cfg.theme;
-    const ry = rx * 0.5, rim = rx * 0.18;
+    const ry = rx * 0.5, rim = rx * 0.2;
     const g = new Graphics();
     g.ellipse(rx, ry + rim, rx, ry).fill(c.coinDark);
     g.rect(0, ry, rx * 2, rim).fill(c.coinDark);
+    for (let i = 0; i < 14; i++) { const x = (i + 0.5) * (rx * 2 / 14); g.rect(x, ry + rim * 0.2, rx * 0.04, rim * 0.9).fill({ color: 0x000000, alpha: 0.15 }); }
     g.ellipse(rx, ry, rx, ry).fill(c.coin);
-    g.ellipse(rx, ry, rx * 0.68, ry * 0.68).stroke({ width: rx * 0.08, color: c.coinDark, alpha: 0.55 });
-    g.ellipse(rx * 0.72, ry * 0.62, rx * 0.34, ry * 0.22).fill({ color: c.coinLight, alpha: 0.75 });
-    // small star emblem
+    g.ellipse(rx, ry, rx * 0.7, ry * 0.7).stroke({ width: rx * 0.08, color: c.coinDark, alpha: 0.5 });
+    g.ellipse(rx * 0.7, ry * 0.6, rx * 0.36, ry * 0.24).fill({ color: c.coinLight, alpha: 0.8 });
     const pts: number[] = [];
     for (let i = 0; i < 10; i++) {
       const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? rx * 0.14 : rx * 0.32;
       pts.push(rx + Math.cos(a) * rr, ry + Math.sin(a) * rr * 0.5);
     }
-    g.poly(pts).fill({ color: c.coinDark, alpha: 0.6 });
+    g.poly(pts).fill({ color: c.coinDark, alpha: 0.55 });
+    return g;
+  }
+
+  private gemGraphic(rx: number) {
+    const ry = rx * 0.62, g = new Graphics();
+    const hue = [0xff2e7e, 0x2ec5ff, 0x9b5cff];
+    const col = hue[0];
+    g.ellipse(rx, ry * 1.35, rx * 0.95, ry * 0.45).fill({ color: 0x000000, alpha: 0.3 });
+    g.poly([rx * 0.25, ry * 0.55, rx * 0.6, 0, rx * 1.4, 0, rx * 1.75, ry * 0.55, rx, ry * 1.5]).fill(col);
+    g.poly([rx * 0.25, ry * 0.55, rx * 1.75, ry * 0.55, rx, ry * 1.5]).fill({ color: 0x000000, alpha: 0.25 });
+    g.poly([rx * 0.6, 0, rx * 1.0, ry * 0.55, rx * 0.25, ry * 0.55]).fill({ color: 0xffffff, alpha: 0.35 });
+    g.poly([rx * 0.8, ry * 0.12, rx * 1.1, ry * 0.12, rx * 0.95, ry * 0.4]).fill({ color: 0xffffff, alpha: 0.8 });
+    void hue;
+    return g;
+  }
+
+  private starGraphic() {
+    const g = new Graphics();
+    g.poly([32, 0, 38, 26, 64, 32, 38, 38, 32, 64, 26, 38, 0, 32, 26, 26]).fill(0xffffff);
+    g.circle(32, 32, 6).fill(0xffffff);
     return g;
   }
 
   private makeTextures() {
     const r = this.app.renderer;
-    this.coinTex = r.generateTexture({ target: this.coinGraphic(48), resolution: 2 });
-    this.bigCoinTex = r.generateTexture({ target: this.coinGraphic(64), resolution: 2 });
+    this.tex.coin = r.generateTexture({ target: this.coinGraphic(48), resolution: 2 });
+    this.tex.big = r.generateTexture({ target: this.coinGraphic(64), resolution: 2 });
+    this.tex.gem = r.generateTexture({ target: this.gemGraphic(44), resolution: 2 });
+    this.tex.star = r.generateTexture({ target: this.starGraphic(), resolution: 2 });
   }
 
-  // ---------- layout & projection ----------
+  // =====================================================================
+  // Layout and fake perspective
+  // =====================================================================
   private layout() {
     const w = this.app.screen.width, h = this.app.screen.height;
     this.w = w; this.h = h; this.u = Math.min(w, h) / 100;
-    const safeTop = h * 0.24, safeBottom = h * 0.2;
-    const availH = h - safeTop - safeBottom;
-    // Tall phones get a less squashed table so it fills the screen; wide screens keep the flatter look.
-    FORE = Math.max(0.55, Math.min(0.9, (availH / TABLE.L) / ((w * 0.92) / TABLE.W)));
-    this.k = Math.min((w * 0.92) / TABLE.W, availH / (TABLE.L * FORE));
+    const u = this.u;
+    this.wide = w > h * 1.25;
+    const trayH = u * 13;
+    if (!this.wide) {
+      this.sign = { x: w / 2, y: h * 0.1, w: Math.min(w * 0.9, u * 92), h: u * 20 };
+      const tableTop = this.sign.y + this.sign.h + u * 3;
+      const bottom = h * 0.9 - u * 14; // leave room for the hint text under the tray
+      this.k = (w * 0.84) / TABLE.W;
+      const avail = bottom - tableTop - trayH;
+      this.fore = Math.max(0.5, Math.min(0.85, avail / (TABLE.L * this.k)));
+      if (TABLE.L * this.k * this.fore > avail) this.k = avail / (TABLE.L * this.fore);
+      this.top = tableTop + Math.max(0, (avail - TABLE.L * this.k * this.fore) * 0.4);
+    } else {
+      this.sign = { x: w / 2, y: h * 0.03, w: Math.min(w * 0.5, u * 110), h: u * 17 };
+      const tableTop = this.sign.y + this.sign.h + u * 2;
+      this.fore = 0.6;
+      const avail = h * 0.97 - tableTop - trayH - u * 6;
+      this.k = Math.min((w * 0.5) / TABLE.W, avail / (TABLE.L * this.fore));
+      this.top = tableTop;
+    }
     this.cx = w / 2;
-    this.top = safeTop + (availH - TABLE.L * FORE * this.k) * 0.5;
+    const { W, L } = TABLE;
+    const pad = u * 3;
+    this.tray = { left: this.sx(-W / 2, L) - pad, right: this.sx(W / 2, L) + pad, top: this.sy(L) + u * 2, floor: this.sy(L) + trayH - u * 2 };
+    const nb = Math.max(1, Math.floor((this.tray.right - this.tray.left) / (u * 4.5)));
+    this.buckets = new Array(nb).fill(0);
+    for (const s of this.pile) kill(s);
+    this.pile = [];
     this.app.stage.hitArea = this.app.screen;
+    this.drawBackground();
+    this.drawCabinet();
     this.layoutHud();
+    this.layoutBokeh();
     if (this.state === 'end') this.buildEnd();
   }
 
   private scaleAt(y: number) { return BACK_SCALE + (1 - BACK_SCALE) * (y / TABLE.L); }
   private sx(x: number, y: number) { return this.cx + x * this.k * this.scaleAt(y); }
-  private sy(y: number) { return this.top + y * this.k * FORE; }
+  private sy(y: number) { return this.top + y * this.k * this.fore; }
+  private coinSize(r: number, y: number) { return (2 * r * this.k * this.scaleAt(y)) / this.tex.coin.width; }
 
-  // ---------- input ----------
+  // =====================================================================
+  // Background: a dark casino floor with soft lights, a spotlight and a lit-up machine
+  // =====================================================================
+  private drawBackground() {
+    const g = this.bg, c = this.cfg.theme, w = this.w, h = this.h;
+    g.clear();
+    const bands = 40;
+    for (let i = 0; i < bands; i++) {
+      const t = i / (bands - 1);
+      g.rect(0, (h * i) / bands, w, h / bands + 1).fill(lerpColor(c.bg2, c.bg, Math.min(1, t * 1.4)));
+    }
+    // spotlight cone from above onto the machine
+    g.poly([w / 2 - w * 0.12, 0, w / 2 + w * 0.12, 0, w / 2 + w * 0.6, h, w / 2 - w * 0.6, h]).fill({ color: c.coinLight, alpha: 0.05 });
+    g.poly([w / 2 - w * 0.06, 0, w / 2 + w * 0.06, 0, w / 2 + w * 0.35, h, w / 2 - w * 0.35, h]).fill({ color: c.coinLight, alpha: 0.05 });
+    // floor glow under the machine
+    g.ellipse(w / 2, this.tray.floor + this.u * 6, (this.tray.right - this.tray.left) * 0.75, this.u * 9).fill({ color: c.coin, alpha: 0.12 });
+  }
+
+  private buildBokeh() {
+    const c = this.cfg.theme;
+    const cols = [c.coin, c.accent, 0xff2e7e, c.coinLight];
+    const r = rng(3);
+    for (let i = 0; i < 26; i++) {
+      const g = new Graphics();
+      const col = cols[i % cols.length];
+      for (let k = 5; k >= 1; k--) g.circle(0, 0, k * 6).fill({ color: col, alpha: 0.05 });
+      (g as any).seed = r();
+      this.bokeh.addChild(g);
+    }
+  }
+
+  private layoutBokeh() {
+    const r = rng(11);
+    this.bokeh.children.forEach(b => {
+      b.position.set(r() * this.w, r() * this.h * 0.95);
+      b.scale.set((0.6 + r() * 1.6) * this.u / 5);
+    });
+  }
+
+  private drawCabinet() {
+    const g = this.cabinet, c = this.cfg.theme, u = this.u, { W, L } = TABLE;
+    g.clear();
+    const s = this.sign;
+    // side columns, from the sign down to the tray
+    const colW = u * 4.5;
+    const leftX = Math.min(this.sx(-W / 2, 0), this.tray.left) - colW - u * 1.5;
+    const rightX = Math.max(this.sx(W / 2, 0), this.tray.right) + u * 1.5;
+    const colTop = s.y + s.h * 0.6, colBot = this.tray.floor + u * 3;
+    for (const x of [leftX, rightX]) {
+      g.roundRect(x, colTop, colW, colBot - colTop, u * 1.5).fill(c.bg2);
+      g.roundRect(x + colW * 0.3, colTop, colW * 0.4, colBot - colTop, u).fill({ color: c.coin, alpha: 0.85 });
+    }
+    // back panel behind the table
+    g.poly([this.sx(-W / 2, 0) - u * 2, this.sy(0) - u * 3, this.sx(W / 2, 0) + u * 2, this.sy(0) - u * 3, this.tray.right, this.tray.floor, this.tray.left, this.tray.floor]).fill({ color: 0x000000, alpha: 0.35 });
+    // sign (marquee)
+    g.roundRect(s.x - s.w / 2 - u, s.y - u, s.w + u * 2, s.h + u * 2, u * 4).fill(c.coinDark);
+    g.roundRect(s.x - s.w / 2, s.y, s.w, s.h, u * 3.5).fill(c.bg2);
+    g.roundRect(s.x - s.w / 2 + u * 3, s.y + u * 3, s.w - u * 6, s.h - u * 6, u * 2).fill({ color: 0x000000, alpha: 0.45 });
+    // tray: back wall and floor
+    const t = this.tray;
+    g.roundRect(t.left, t.top - u, t.right - t.left, t.floor - t.top + u * 3, u * 2).fill(0x12030a);
+    g.rect(t.left + u, t.floor - u * 0.5, t.right - t.left - u * 2, u * 2).fill({ color: c.coin, alpha: 0.15 });
+    // tray front glass (drawn above falling coins)
+    const f = this.trayFront;
+    f.clear();
+    const glassTop = t.floor - u * 0.2;
+    f.roundRect(t.left - u, glassTop, t.right - t.left + u * 2, u * 5.5, u * 2).fill({ color: c.coinDark });
+    f.roundRect(t.left - u, glassTop, t.right - t.left + u * 2, u * 1.2, u).fill({ color: c.coinLight, alpha: 0.7 });
+    f.rect(t.left + u * 3, glassTop + u * 2.2, (t.right - t.left) * 0.5, u * 0.7).fill({ color: 0xffffff, alpha: 0.25 });
+    // marquee bulbs around the sign and down the columns
+    this.bulbs.removeChildren().forEach(b => b.destroy());
+    const addBulb = (x: number, y: number) => {
+      const b = new Graphics();
+      b.circle(0, 0, u * 1.6).fill({ color: c.coinLight, alpha: 0.25 });
+      b.circle(0, 0, u * 0.9).fill(0xffffff);
+      b.position.set(x, y);
+      this.bulbs.addChild(b);
+    };
+    const step = u * 5.5;
+    const x0 = s.x - s.w / 2 + u * 1.5, x1 = s.x + s.w / 2 - u * 1.5, y0 = s.y + u * 1.5, y1 = s.y + s.h - u * 1.5;
+    for (let x = x0; x <= x1; x += step) addBulb(x, y0);
+    for (let y = y0 + step; y <= y1; y += step) addBulb(x1, y);
+    for (let x = x1 - step; x >= x0; x -= step) addBulb(x, y1);
+    for (let y = y1 - step; y > y0; y -= step) addBulb(x0, y);
+    for (const x of [leftX + colW / 2, rightX + colW / 2]) for (let y = colTop + s.h * 0.6; y < colBot - u * 2; y += step) addBulb(x, y);
+    void L;
+  }
+
+  // =====================================================================
+  // Input: tap drops a coin
+  // =====================================================================
   private onTap(px: number) {
     sfx.unlockAudio();
     if (this.state !== 'play') return;
@@ -140,35 +298,41 @@ export class Game {
 
     const yLand = this.board.world.pusher.front + 0.75;
     const tx = Math.max(-4.3, Math.min(4.3, (px - this.cx) / (this.k * this.scaleAt(yLand))));
-    const s = new Sprite(this.coinTex);
+    const s = new Sprite(this.tex.coin);
     s.anchor.set(0.5, 0.45);
     const target = this.coinSize(0.55, yLand);
-    s.scale.set(target * 1.8);
-    s.position.set(this.sx(tx, yLand), this.top - this.u * 14);
+    s.scale.set(target * 1.6, target * 2.6); // stretched while falling (motion blur, animation 101)
+    s.position.set(this.sx(tx, yLand), this.sign.y + this.sign.h);
     s.zIndex = 1000;
     this.coins.addChild(s);
-    gsap.to(s, { y: this.sy(yLand), duration: 0.26, ease: 'power2.in' });
+    sfx.whoosh();
+    gsap.to(s, { y: this.sy(yLand), duration: 0.22, ease: 'power2.in' });
     gsap.to(s.scale, {
-      x: target, y: target, duration: 0.26, ease: 'power2.in', onComplete: () => {
+      x: target, y: target, duration: 0.22, ease: 'power2.in', onComplete: () => {
         const d = this.board.world.add(tx, this.board.world.pusher.front + 0.75);
         this.sprites.set(d.id, s);
-        // Assist: every coin nudges the tower, so the big moment arrives within a few taps.
+        const world = this.board.world;
+        // Assist so the big moment arrives within a few taps, and the front row spills a little every tap.
         const tw = this.board.tower;
-        if (!tw.fallen) tw.vy += 7 / Math.max(3, this.cfg.tapsToCollapse) * 0.75;
+        if (!tw.fallen) tw.vy += (7 / Math.max(3, this.cfg.tapsToCollapse)) * 0.75;
+        for (const c of world.discs) if (!c.fallen && c.kind === 'coin' && c.y > TABLE.L - 1.3 && Math.random() < 0.45) c.vy += 1.5 + Math.random() * 2;
         sfx.drop();
-        gsap.fromTo(s.scale, { y: target * 0.7 }, { y: target, duration: 0.2, ease: 'back.out(3)' });
-        this.shakeAmt = Math.max(this.shakeAmt, this.u * 0.4);
+        gsap.fromTo(s.scale, { x: target * 1.3, y: target * 0.6 }, { x: target, y: target, duration: 0.35, ease: 'elastic.out(1.2, 0.4)' });
+        this.dustRing(s.x, s.y, target);
+        this.sparkles(s.x, s.y, 3);
+        this.shakeAmt = Math.max(this.shakeAmt, this.u * 0.6);
       },
     });
   }
 
-  private coinSize(r: number, y: number) { return (2 * r * this.k * this.scaleAt(y)) / this.coinTex.width; }
-
-  // ---------- frame update ----------
-  private update(dt: number) {
-    this.clock += dt;
+  // =====================================================================
+  // Frame update
+  // =====================================================================
+  private update(rawDt: number) {
+    const dt = rawDt * this.timeScale;
+    this.clock += rawDt;
     const world = this.board.world;
-    if (this.state === 'play' || this.state === 'win') {
+    if ((this.state === 'play' || this.state === 'win') && !this.frozen) {
       this.acc += dt;
       while (this.acc >= STEP) { world.step(STEP); this.acc -= STEP; }
     }
@@ -180,49 +344,69 @@ export class Game {
     this.syncCoins();
     this.updateTower();
     this.updateParticles(dt);
-    // counter
+    this.updateLights();
+    if (this.clock > this.nextGlint && this.sprites.size) {
+      this.nextGlint = this.clock + 0.18;
+      const arr = [...this.sprites.values()];
+      const s = arr[Math.floor(Math.random() * arr.length)];
+      this.glint(s.x + (Math.random() - 0.5) * s.width * 0.5, s.y - s.height * 0.1, this.u * 2.2);
+    }
     const v = Math.round(this.win.value);
     if (v !== this.shown) { this.shown = v; this.winText.text = v.toLocaleString('en-US'); }
-    // screen shake
-    this.shakeAmt *= Math.pow(0.002, dt);
-    this.shake.position.set((Math.random() - 0.5) * this.shakeAmt, (Math.random() - 0.5) * this.shakeAmt);
-    if (this.hand.visible) {
-      const p = (this.clock * 1.6) % 1;
-      this.hand.scale.set(1 - 0.15 * Math.sin(p * Math.PI));
-    }
+    // camera: zoom toward a focus point, plus screen shake
+    this.shakeAmt *= Math.pow(0.002, rawDt);
+    const z = this.camState.zoom;
+    this.cam.pivot.set(this.camState.fx || this.w / 2, this.camState.fy || this.h / 2);
+    this.cam.position.set((this.camState.fx || this.w / 2) + (Math.random() - 0.5) * this.shakeAmt, (this.camState.fy || this.h / 2) + (Math.random() - 0.5) * this.shakeAmt);
+    this.cam.scale.set(z);
+    if (this.hand.visible) this.hand.scale.set((this.u / 6) * (1 - 0.15 * Math.sin(((this.clock * 1.6) % 1) * Math.PI)));
     if (this.hook.alpha > 0) this.hook.y = this.hookY + Math.sin(this.clock * 4) * this.u * 0.8;
   }
-  private hookY = 0;
+
+  private updateLights() {
+    const party = this.state === 'win' || this.state === 'end';
+    const speed = party ? 18 : 7;
+    const tick = Math.floor(this.clock * speed);
+    this.bulbs.children.forEach((b, i) => {
+      b.alpha = party ? ((i + tick) % 2 ? 1 : 0.25) : ((i + tick) % 4 === 0 ? 1 : 0.35);
+    });
+    this.bokeh.children.forEach((b, i) => {
+      b.alpha = 0.55 + 0.45 * Math.sin(this.clock * (0.6 + (i % 5) * 0.2) + i);
+      b.y -= this.u * 0.6 * (0.3 + (i % 3) * 0.2) * (1 / 60);
+      if (b.y < -this.u * 10) b.y = this.h + this.u * 10;
+    });
+  }
 
   private drawTable() {
-    const g = this.tableG, c = this.cfg.theme, { W, L } = TABLE;
+    const g = this.tableG, c = this.cfg.theme, { W, L } = TABLE, u = this.u;
     const pf = this.board.world.pusher.front;
     g.clear();
-    g.rect(0, 0, this.w, this.h).fill(c.bg);
-    // cabinet
-    const pad = this.u * 3;
-    g.roundRect(this.sx(-W / 2, 0) - pad * 2, this.sy(0) - this.u * 10, this.sx(W / 2, 0) - this.sx(-W / 2, 0) + pad * 4, this.u * 12, this.u * 3).fill(c.bg2);
     const corners = (y0: number, y1: number) => [this.sx(-W / 2, y0), this.sy(y0), this.sx(W / 2, y0), this.sy(y0), this.sx(W / 2, y1), this.sy(y1), this.sx(-W / 2, y1), this.sy(y1)];
-    // side rails
-    g.poly([this.sx(-W / 2, 0) - pad, this.sy(0), this.sx(-W / 2, 0), this.sy(0), this.sx(-W / 2, L), this.sy(L), this.sx(-W / 2, L) - pad * 1.3, this.sy(L)]).fill(c.bg2);
-    g.poly([this.sx(W / 2, 0), this.sy(0), this.sx(W / 2, 0) + pad, this.sy(0), this.sx(W / 2, L) + pad * 1.3, this.sy(L), this.sx(W / 2, L), this.sy(L)]).fill(c.bg2);
-    // play field, with lighter bands for depth
+    const pad = u * 2.5;
+    // rails
+    g.poly([this.sx(-W / 2, 0) - pad, this.sy(0), this.sx(-W / 2, 0), this.sy(0), this.sx(-W / 2, L), this.sy(L), this.sx(-W / 2, L) - pad * 1.3, this.sy(L)]).fill(c.coinDark);
+    g.poly([this.sx(W / 2, 0), this.sy(0), this.sx(W / 2, 0) + pad, this.sy(0), this.sx(W / 2, L) + pad * 1.3, this.sy(L), this.sx(W / 2, L), this.sy(L)]).fill(c.coinDark);
+    // play field with depth bands
     g.poly(corners(0, L)).fill(c.table);
-    for (let i = 1; i < 7; i++) g.poly(corners(L * i / 7, L * i / 7 + 0.04)).fill({ color: 0x000000, alpha: 0.12 });
-    // pusher: top face then front face
+    for (let i = 1; i < 8; i++) g.poly(corners(L * i / 8, L * i / 8 + 0.05)).fill({ color: 0x000000, alpha: 0.1 });
+    g.poly(corners(L - 2.5, L)).fill({ color: c.coin, alpha: 0.06 });
+    // pusher: top face, stripes, and a lit front face
     g.poly(corners(0, pf)).fill(c.pusher);
-    const face = this.u * 2.2;
-    g.poly([this.sx(-W / 2, pf), this.sy(pf), this.sx(W / 2, pf), this.sy(pf), this.sx(W / 2, pf), this.sy(pf) + face, this.sx(-W / 2, pf), this.sy(pf) + face]).fill(c.accent);
     for (let i = 1; i < 4; i++) g.poly(corners(pf * i / 4, pf * i / 4 + 0.05)).fill({ color: 0x000000, alpha: 0.15 });
-    g.poly(corners(0, 0.25)).fill({ color: 0xffffff, alpha: 0.12 });
-    // front lip, glowing in the hook phase
-    const glow = this.state === 'play' ? 0.5 + 0.5 * Math.sin(this.clock * 6) : 0.4;
-    g.rect(this.sx(-W / 2, L) - pad * 1.3, this.sy(L), this.sx(W / 2, L) - this.sx(-W / 2, L) + pad * 2.6, this.u * 1.6).fill(c.tableEdge);
-    g.rect(this.sx(-W / 2, L) - pad * 1.3, this.sy(L) - this.u * 0.6, this.sx(W / 2, L) - this.sx(-W / 2, L) + pad * 2.6, this.u * 0.6).fill({ color: c.accent, alpha: glow * 0.8 });
-    // tray where coins land
-    const trayY = this.sy(L) + this.u * 9;
-    g.roundRect(this.sx(-W / 2, L) - pad, trayY, this.sx(W / 2, L) - this.sx(-W / 2, L) + pad * 2, this.u * 5, this.u * 2).fill(c.bg2);
-    g.roundRect(this.sx(-W / 2, L), trayY + this.u * 1, this.sx(W / 2, L) - this.sx(-W / 2, L), this.u * 2.4, this.u * 1.2).fill({ color: 0x000000, alpha: 0.5 });
+    const face = u * 2.2;
+    g.poly([this.sx(-W / 2, pf), this.sy(pf), this.sx(W / 2, pf), this.sy(pf), this.sx(W / 2, pf), this.sy(pf) + face, this.sx(-W / 2, pf), this.sy(pf) + face]).fill(c.accent);
+    const dots = 12;
+    for (let i = 0; i < dots; i++) {
+      const x = -W / 2 + (i + 0.5) * (W / dots);
+      const on = (i + Math.floor(this.clock * 8)) % 3 === 0;
+      g.circle(this.sx(x, pf), this.sy(pf) + face / 2, u * 0.5).fill({ color: 0xffffff, alpha: on ? 1 : 0.3 });
+    }
+    // front lip, pulsing while the tower is close
+    const t = this.board.tower;
+    const near = t.fallen ? 0 : Math.max(0, Math.min(1, (t.y - (L - 1.4)) / 1.4));
+    const glow = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(this.clock * (6 + near * 14)));
+    g.rect(this.sx(-W / 2, L) - pad * 1.3, this.sy(L), this.sx(W / 2, L) - this.sx(-W / 2, L) + pad * 2.6, u * 1.8).fill(c.tableEdge);
+    g.rect(this.sx(-W / 2, L) - pad * 1.3, this.sy(L) - u * 0.7, this.sx(W / 2, L) - this.sx(-W / 2, L) + pad * 2.6, u * 0.7).fill({ color: near > 0.4 ? 0xff2e7e : c.accent, alpha: glow * 0.9 });
   }
 
   private syncCoins() {
@@ -230,21 +414,23 @@ export class Game {
       if (d.kind !== 'coin' || d.fallen) continue;
       let s = this.sprites.get(d.id);
       if (!s) {
-        s = new Sprite(this.coinTex);
+        s = new Sprite(d.gem ? this.tex.gem : this.tex.coin);
         s.anchor.set(0.5, 0.45);
         this.coins.addChild(s);
         this.sprites.set(d.id, s);
       }
       s.position.set(this.sx(d.x, d.y), this.sy(d.y));
-      s.scale.set(this.coinSize(d.r, d.y));
+      if (!gsap.isTweening(s.scale)) s.scale.set(this.coinSize(d.r, d.y) * (d.gem ? 1.1 : 1));
       s.zIndex = d.y;
     }
   }
 
-  // ---------- tower ----------
+  // =====================================================================
+  // The tower: a wobbling stack that is the hook of the ad
+  // =====================================================================
   private buildTower() {
-    for (let i = 0; i < 15; i++) {
-      const s = new Sprite(this.bigCoinTex);
+    for (let i = 0; i < 16; i++) {
+      const s = new Sprite(this.tex.big);
       s.anchor.set(0.5, 0.45);
       this.tower.addChild(s);
       this.towerCoins.push(s);
@@ -254,120 +440,236 @@ export class Game {
 
   private updateTower() {
     const t = this.board.tower;
-    if (t.fallen) { this.tower.visible = false; return; }
+    if (!this.tower.visible || this.towerCoins.length === 0) return;
     const { L } = TABLE;
-    const near = Math.max(0, Math.min(1, (t.y - (L - 1.4)) / 1.4)); // 0 = safe, 1 = about to fall
-    const sc = (2 * t.r * this.k * this.scaleAt(t.y)) / this.bigCoinTex.width;
-    const step = this.bigCoinTex.height * sc * 0.2;
-    const wob = Math.sin(this.clock * (6 + near * 10)) * (0.15 + near) ;
+    const near = Math.max(0, Math.min(1, (t.y - (L - 1.4)) / 1.4));
+    const sc = (2 * t.r * this.k * this.scaleAt(Math.min(t.y, L))) / this.tex.big.width;
+    const step = this.tex.big.height * sc * 0.22;
+    const wob = Math.sin(this.clock * (5 + near * 12)) * (0.2 + near * 1.4);
     this.towerCoins.forEach((s, i) => {
       s.scale.set(sc);
-      const lean = (i / 15) ** 2;
-      s.position.set(wob * lean * this.u * 2.2 + Math.sin(i * 2.1) * this.u * 0.35, -i * step + near * lean * this.u * 3);
+      const lean = (i / 16) ** 2;
+      s.position.set(wob * lean * this.u * 2.4 + Math.sin(i * 2.1) * this.u * 0.35, -i * step + near * lean * this.u * 4);
+      s.rotation = wob * lean * 0.06;
     });
-    this.tower.position.set(this.sx(t.x, t.y), this.sy(t.y));
+    this.tower.position.set(this.sx(t.x, Math.min(t.y, L)), this.sy(Math.min(t.y, L)));
     this.tower.zIndex = t.y;
+    if (near > 0.55 && !this.almostShown && this.state === 'play') {
+      this.almostShown = true;
+      sfx.creak();
+      this.popText('ALMOST!', this.tower.x, this.tower.y - step * 18, 0xff2e7e, 8);
+    }
   }
 
-  // ---------- falling coins & wins ----------
+  // =====================================================================
+  // Coins leaving the table
+  // =====================================================================
   private onFall(d: Disc) {
-    if (d.kind === 'tower') { this.bigWin(d); return; }
+    if (d.kind === 'tower') { this.bigWin(); return; }
     const s = this.sprites.get(d.id);
     this.sprites.delete(d.id);
     if (!s) return;
     this.coins.removeChild(s);
     this.fx.addChild(s);
-    this.particles.push({ s, vx: d.vx * this.k * 0.3, vy: this.u * 10, spin: 6 + Math.random() * 8, life: 0, floor: this.sy(TABLE.L) + this.u * 11 });
-    if (this.state === 'play' || this.state === 'win') {
-      const amount = this.state === 'win' ? 50 : 10;
-      gsap.to(this.win, { value: this.win.value + amount, duration: 0.3 });
-      track('coin_win', { amount });
-      if (this.state === 'play') { sfx.smallWin(); this.floatText(`+${amount}`, s.x, s.y); }
-      else if (Math.random() < 0.5) sfx.clink(0.5);
+    this.particles.push({ s, vx: d.vx * this.k * 0.4 + (Math.random() - 0.5) * this.u * 8, vy: this.u * 15, spin: 6 + Math.random() * 8, life: 0, mode: 'tray', bounced: false, settled: false });
+    if (this.state !== 'play' && this.state !== 'win') return;
+    const amount = d.gem ? GEM_VALUE : this.state === 'win' ? 50 : COIN_VALUE;
+    gsap.to(this.win, { value: this.win.value + amount, duration: 0.3 });
+    track('coin_win', { amount });
+    if (this.state === 'play') {
+      if (d.gem) sfx.gem(); else sfx.smallWin();
+      this.popText(`+${amount}`, s.x, s.y - this.u * 3, d.gem ? 0xff2e7e : this.cfg.theme.coinLight, d.gem ? 7 : 5);
+      this.sparkles(s.x, s.y, d.gem ? 8 : 4);
+      gsap.fromTo(this.winText.scale, { x: 1.25, y: 1.25 }, { x: 1, y: 1, duration: 0.3, ease: 'back.out(3)' });
     }
   }
 
   private updateParticles(dt: number) {
-    const g = this.u * 260;
+    const grav = this.u * 300;
+    const t = this.tray;
     for (const p of this.particles) {
+      if (p.settled) continue;
       p.life += dt;
-      p.vy += g * dt;
+      p.vy += grav * dt;
       p.s.x += p.vx * dt;
       p.s.y += p.vy * dt;
-      p.s.rotation += p.spin * dt * 0.1;
       const base = Math.abs(p.s.scale.y);
       p.s.scale.x = base * Math.cos(p.life * p.spin);
-      if (p.s.y > p.floor) { p.s.alpha -= dt * 6; }
+      if (p.mode === 'tray') {
+        p.s.x = Math.max(t.left + this.u * 3, Math.min(t.right - this.u * 3, p.s.x));
+        const bi = Math.max(0, Math.min(this.buckets.length - 1, Math.floor((p.s.x - t.left) / ((t.right - t.left) / this.buckets.length))));
+        const floor = t.floor - Math.min(this.u * 8, this.buckets[bi] * this.u * 0.9);
+        if (p.s.y >= floor && p.vy > 0) {
+          if (!p.bounced) {
+            p.bounced = true; p.vy = -p.vy * 0.28; p.vx *= 0.5; p.s.y = floor;
+            if (this.clock - this.lastPileSound > 0.04) { this.lastPileSound = this.clock; sfx.pileClink(); }
+          } else {
+            p.settled = true; p.s.y = floor; p.s.scale.x = base; p.s.rotation = (Math.random() - 0.5) * 0.3;
+            this.buckets[bi]++;
+            this.pile.push(p.s);
+            if (this.pile.length > 90) { const old = this.pile.shift()!; gsap.to(old, { alpha: 0, duration: 0.3, onComplete: () => kill(old) }); }
+          }
+        }
+      } else if (p.s.y > this.h + this.u * 10) {
+        p.s.alpha = 0;
+      }
     }
     this.particles = this.particles.filter(p => {
-      if (p.s.alpha <= 0 || p.s.y > this.h + 100) { p.s.destroy(); return false; }
+      if (p.settled) return false;
+      if (p.s.alpha <= 0) { kill(p.s); return false; }
       return true;
     });
   }
 
-  private floatText(txt: string, x: number, y: number) {
-    const t = new Text({ text: txt, style: this.style(this.u * 5, this.cfg.theme.coinLight) });
+  // =====================================================================
+  // Little effects
+  // =====================================================================
+  private popText(txt: string, x: number, y: number, color: number, size: number) {
+    const t = new Text({ text: txt, style: this.style(this.u * size, color) });
     t.anchor.set(0.5);
     t.position.set(x, y);
+    t.scale.set(0.2);
     this.fx.addChild(t);
-    gsap.to(t, { y: y - this.u * 10, alpha: 0, duration: 0.9, ease: 'power1.out', onComplete: () => t.destroy() });
+    gsap.to(t.scale, { x: 1, y: 1, duration: 0.35, ease: 'back.out(3)' });
+    gsap.to(t, { y: y - this.u * 9, alpha: 0, duration: 0.6, delay: 0.45, ease: 'power1.in', onComplete: () => t.destroy() });
   }
 
-  private bigWin(d: Disc) {
+  private dustRing(x: number, y: number, sc: number) {
+    const g = new Graphics();
+    g.ellipse(0, 0, this.tex.coin.width * 0.5, this.tex.coin.width * 0.25).stroke({ width: 6, color: 0xffffff, alpha: 0.7 });
+    g.position.set(x, y + 2);
+    g.scale.set(sc);
+    this.fx.addChild(g);
+    gsap.to(g.scale, { x: sc * 2.2, y: sc * 2.2, duration: 0.35, ease: 'power2.out' });
+    gsap.to(g, { alpha: 0, duration: 0.35, onComplete: () => g.destroy() });
+  }
+
+  private sparkles(x: number, y: number, n: number) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, d = this.u * (3 + Math.random() * 5);
+      this.glint(x, y, this.u * (1.5 + Math.random() * 1.5), x + Math.cos(a) * d, y + Math.sin(a) * d * 0.6);
+    }
+  }
+
+  private glint(x: number, y: number, size: number, tx = x, ty = y) {
+    const s = new Sprite(this.tex.star);
+    s.anchor.set(0.5);
+    s.tint = this.cfg.theme.coinLight;
+    s.position.set(x, y);
+    s.scale.set(0);
+    s.zIndex = 9999;
+    this.fx.addChild(s);
+    const full = (size * 2) / this.tex.star.width;
+    gsap.to(s, { x: tx, y: ty, rotation: 1.2, duration: 0.45, ease: 'power2.out' });
+    gsap.to(s.scale, { x: full, y: full, duration: 0.18, yoyo: true, repeat: 1, ease: 'sine.out' });
+    gsap.delayedCall(0.46, () => kill(s));
+  }
+
+  // =====================================================================
+  // The big moment
+  // =====================================================================
+  private bigWin() {
     if (this.state !== 'play') return;
     this.state = 'win';
     track('tower_fall', { taps: this.taps });
     this.showHand(false);
-    sfx.collapse();
-    this.shakeAmt = this.u * 4;
-    this.flash.clear().rect(0, 0, this.w, this.h).fill(0xffffff);
-    this.flash.alpha = 0.7;
-    gsap.to(this.flash, { alpha: 0, duration: 0.5 });
-    // The tower bursts into a fountain of coins.
-    const x0 = this.tower.x, y0 = this.tower.y;
-    for (let i = 0; i < 70; i++) {
-      const s = new Sprite(this.coinTex);
+    this.frozen = true;
+    // 1) Anticipation: slow motion, camera pushes in on the tower, heartbeat.
+    sfx.heartbeat();
+    gsap.to(this.camState, { zoom: 1.22, fx: this.tower.x, fy: this.tower.y - this.u * 8, duration: 0.45, ease: 'power2.out' });
+    gsap.delayedCall(0.55, () => this.topple());
+  }
+
+  private topple() {
+    const u = this.u;
+    // 2) The stack tips over the lip: every coin becomes a falling coin, top ones fly further.
+    this.towerCoins.forEach((s, i) => {
+      const gx = this.tower.x + s.x, gy = this.tower.y + s.y;
+      this.tower.removeChild(s);
+      s.position.set(gx, gy);
+      this.fx.addChild(s);
+      const f = i / this.towerCoins.length;
+      this.particles.push({ s, vx: (Math.random() - 0.5) * u * 40 + Math.sin(i) * u * 15 * f, vy: -u * (10 + 50 * f * Math.random()), spin: 4 + Math.random() * 10, life: 0, mode: 'tray', bounced: false, settled: false });
+    });
+    this.towerCoins = [];
+    this.tower.visible = false;
+    this.frozen = false;
+    // 3) Release: camera snaps back with a punch, flash, boom, and the whole front spills.
+    gsap.to(this.camState, { zoom: 1, fx: this.w / 2, fy: this.h / 2, duration: 0.7, ease: 'back.out(2)' });
+    gsap.delayedCall(0.35, () => {
+      sfx.boom();
+      sfx.collapse();
+      this.shakeAmt = this.u * 5;
+      this.flash.clear().rect(0, 0, this.w, this.h).fill(0xffffff);
+      this.flash.alpha = 0.75;
+      gsap.to(this.flash, { alpha: 0, duration: 0.45 });
+    });
+    for (const c of this.board.world.discs) if (!c.fallen && c.y > TABLE.L - 6) c.vy += 6 + Math.random() * 10 * (c.y / TABLE.L);
+    // A burst of extra coins from the impact point.
+    for (let i = 0; i < 40; i++) {
+      const s = new Sprite(this.tex.coin);
       s.anchor.set(0.5);
       s.scale.set(this.coinSize(0.55, TABLE.L) * (0.8 + Math.random() * 0.5));
-      s.position.set(x0 + (Math.random() - 0.5) * this.u * 8, y0 - Math.random() * this.u * 20);
+      s.position.set(this.tower.x + (Math.random() - 0.5) * u * 10, this.tower.y - Math.random() * u * 10);
       this.fx.addChild(s);
-      this.particles.push({ s, vx: (Math.random() - 0.5) * this.u * 90, vy: -this.u * (40 + Math.random() * 90), spin: 5 + Math.random() * 12, life: 0, floor: this.h * 0.9 });
+      this.particles.push({ s, vx: (Math.random() - 0.5) * u * 120, vy: -u * (60 + Math.random() * 90), spin: 5 + Math.random() * 12, life: 0, mode: 'tray', bounced: false, settled: false });
     }
-    // Cascade: the whole front of the table spills over.
-    for (const c of this.board.world.discs) if (!c.fallen && c.y > TABLE.L - 6) c.vy += 6 + Math.random() * 10 * (c.y / TABLE.L);
-    gsap.delayedCall(0.35, () => this.bigWinBanner());
-    gsap.delayedCall(4.2, () => this.showEnd());
+    gsap.delayedCall(0.8, () => this.bigWinBanner());
+    gsap.delayedCall(5.4, () => this.showEnd());
   }
 
   private bigWinBanner() {
     sfx.fanfare();
-    const c = this.cfg.theme;
+    const c = this.cfg.theme, u = this.u;
     const rays = new Graphics();
-    const R = this.u * 60;
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2, b = a + Math.PI / 22;
-      rays.poly([0, 0, Math.cos(a) * R, Math.sin(a) * R, Math.cos(b) * R, Math.sin(b) * R]).fill({ color: c.coinLight, alpha: 0.18 });
+    const R = Math.max(this.w, this.h) * 0.7;
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2, b = a + Math.PI / 24;
+      rays.poly([0, 0, Math.cos(a) * R, Math.sin(a) * R, Math.cos(b) * R, Math.sin(b) * R]).fill({ color: c.coinLight, alpha: 0.14 });
     }
-    rays.position.set(this.w / 2, this.h * 0.42);
+    const cy = this.h * 0.45;
+    rays.position.set(this.w / 2, cy);
     this.hud.addChildAt(rays, 0);
-    gsap.to(rays, { rotation: Math.PI, duration: 6, ease: 'none' });
-    const t = new Text({ text: this.cfg.copy.bigWin, style: this.style(this.u * 15, c.coin, c.coinDark) });
+    rays.alpha = 0;
+    gsap.to(rays, { alpha: 1, duration: 0.3 });
+    gsap.to(rays, { rotation: Math.PI, duration: 8, ease: 'none' });
+    const size = Math.min(u * 17, this.w / 6);
+    const t = new Text({ text: this.cfg.copy.bigWin, style: this.style(size, c.coin, c.coinDark) });
     t.anchor.set(0.5);
-    t.position.set(this.w / 2, this.h * 0.42);
+    t.position.set(this.w / 2, cy);
     t.scale.set(0);
     this.hud.addChild(t);
-    gsap.to(t.scale, { x: 1, y: 1, duration: 0.7, ease: 'elastic.out(1, 0.5)' });
-    gsap.to(t, { rotation: 0.04, yoyo: true, repeat: -1, duration: 0.4, ease: 'sine.inOut' });
-    const target = this.win.value + 5000;
+    gsap.to(t.scale, { x: 1, y: 1, duration: 0.8, ease: 'elastic.out(1, 0.45)' });
+    gsap.to(t, { rotation: 0.05, yoyo: true, repeat: -1, duration: 0.35, ease: 'sine.inOut' });
+    const amount = new Text({ text: `+${BIG_WIN.toLocaleString('en-US')}`, style: this.style(size * 0.55, 0xffffff, c.coinDark) });
+    amount.anchor.set(0.5);
+    amount.position.set(this.w / 2, cy + size * 0.85);
+    amount.alpha = 0;
+    this.hud.addChild(amount);
+    gsap.to(amount, { alpha: 1, duration: 0.3, delay: 0.4 });
+    gsap.from(amount.scale, { x: 2, y: 2, duration: 0.4, delay: 0.4, ease: 'back.out(2)' });
+    // coin rain over the whole screen
+    for (let i = 0; i < 70; i++) {
+      gsap.delayedCall(i * 0.025, () => {
+        const s = new Sprite(Math.random() < 0.12 ? this.tex.gem : this.tex.coin);
+        s.anchor.set(0.5);
+        s.scale.set((u * (5 + Math.random() * 4)) / this.tex.coin.width * 2);
+        s.position.set(Math.random() * this.w, -u * 10);
+        this.rainLayer.addChild(s);
+        this.particles.push({ s, vx: (Math.random() - 0.5) * u * 20, vy: u * (20 + Math.random() * 40), spin: 4 + Math.random() * 10, life: 0, mode: 'rain', bounced: false, settled: false });
+      });
+    }
     let last = 0;
     gsap.to(this.win, {
-      value: target, duration: 2.4, ease: 'power2.out',
+      value: this.win.value + BIG_WIN, duration: 2.6, ease: 'power2.out',
       onUpdate: () => { if (this.clock - last > 0.05) { last = this.clock; sfx.tick(); } },
     });
-    gsap.fromTo(this.winText.scale, { x: 1.4, y: 1.4 }, { x: 1, y: 1, duration: 0.5, repeat: 4, ease: 'back.out(2)' });
+    gsap.fromTo(this.winText.scale, { x: 1.5, y: 1.5 }, { x: 1, y: 1, duration: 0.45, repeat: 5, ease: 'back.out(2)' });
   }
 
-  // ---------- HUD ----------
+  // =====================================================================
+  // HUD
+  // =====================================================================
   private style(size: number, fill: number, stroke = 0x2a0710): TextStyleOptions {
     return {
       fontFamily: 'Lilita One, Arial Black, sans-serif', fontSize: size, fill,
@@ -379,44 +681,38 @@ export class Game {
 
   private buildHud() {
     const c = this.cfg.theme;
-    this.winLabel = new Text({ text: 'WIN', style: this.style(20, c.accent) });
+    this.signTitle = new Text({ text: this.cfg.copy.title, style: this.style(20, c.accent, 0x062a20) });
     this.winText = new Text({ text: '0', style: this.style(40, c.coin, c.coinDark) });
     this.hook = new Text({ text: this.cfg.copy.hook, style: this.style(30, 0xffffff) });
-    [this.winLabel, this.winText, this.hook].forEach(t => t.anchor.set(0.5));
-    // simple hand icon: palm + pointing finger + tap ring
+    [this.signTitle, this.winText, this.hook].forEach(t => t.anchor.set(0.5));
     const hg = new Graphics();
     hg.circle(0, 0, 26).stroke({ width: 5, color: 0xffffff, alpha: 0.8 });
     hg.roundRect(-6, 0, 12, 40, 6).fill(0xffffff).stroke({ width: 3, color: 0x2a0710 });
     hg.roundRect(-16, 26, 34, 36, 12).fill(0xffffff).stroke({ width: 3, color: 0x2a0710 });
     this.hand.addChild(hg);
-    this.hud.addChild(this.winLabel, this.winText, this.hook, this.hand);
+    this.hud.addChild(this.signTitle, this.winText, this.hook, this.hand);
     this.hand.visible = false;
   }
 
   private layoutHud() {
-    const u = this.u;
-    this.winLabel.style.fontSize = u * 4;
-    this.winText.style.fontSize = u * 9;
-    this.hook.style.fontSize = Math.min(u * 7, this.w / 12);
-    const wide = this.w > this.h * 1.25;
-    if (wide) {
-      // Landscape: counter on the left, instruction on the right, so neither covers the table.
-      const side = (this.sx(-TABLE.W / 2, TABLE.L) - u * 4) / 2;
-      this.winLabel.position.set(side, this.h * 0.4);
-      this.winText.position.set(side, this.h * 0.4 + u * 6.5);
+    const u = this.u, s = this.sign;
+    this.signTitle.style.fontSize = s.h * 0.24;
+    this.winText.style.fontSize = s.h * 0.4;
+    this.signTitle.position.set(s.x, s.y + s.h * 0.3);
+    this.winText.position.set(s.x, s.y + s.h * 0.64);
+    if (this.wide) {
+      const side = (this.tray.left - u * 8) / 2;
       this.hook.style.wordWrap = true;
-      this.hook.style.wordWrapWidth = side * 1.6;
-      this.hook.style.fontSize = Math.min(u * 8, side / 4);
-      this.hookY = this.h * 0.45;
+      this.hook.style.wordWrapWidth = side * 1.7;
+      this.hook.style.fontSize = Math.min(u * 8, side / 3.5);
+      this.hookY = this.h * 0.5;
       this.hook.position.set(this.w - side, this.hookY);
     } else {
       this.hook.style.wordWrap = false;
-      this.winLabel.position.set(this.w / 2, this.h * 0.12);
-      this.winText.position.set(this.w / 2, this.h * 0.12 + u * 6.5);
-      this.hookY = this.sy(0) - u * 13;
+      this.hook.style.fontSize = Math.min(u * 7, this.w / 12);
+      this.hookY = this.tray.floor + u * 10;
       this.hook.position.set(this.w / 2, this.hookY);
     }
-    this.hand.scale.set(u / 10);
     this.placeHand();
   }
 
@@ -430,7 +726,9 @@ export class Game {
     if (v) this.placeHand();
   }
 
-  // ---------- end card ----------
+  // =====================================================================
+  // End card
+  // =====================================================================
   private showEnd() {
     if (this.state === 'end') return;
     this.state = 'end';
@@ -445,18 +743,18 @@ export class Game {
   private buildEnd() {
     this.end.removeChildren().forEach(c => c.destroy());
     const c = this.cfg.theme, u = this.u, w = this.w, h = this.h;
-    const bg = new Graphics().rect(0, 0, w, h).fill({ color: c.bg, alpha: 0.92 });
+    const bg = new Graphics().rect(0, 0, w, h).fill({ color: c.bg, alpha: 0.9 });
     bg.eventMode = 'static';
     this.end.addChild(bg);
-    // logo: a little pile of coins above the title
     for (let i = 0; i < 9; i++) {
-      const s = new Sprite(this.bigCoinTex);
+      const s = new Sprite(i === 8 ? this.tex.gem : this.tex.big);
       s.anchor.set(0.5);
-      s.scale.set((u * 9) / this.bigCoinTex.width * 1.6);
+      s.scale.set(((u * 9) / this.tex.big.width) * 1.6);
       const row = i < 4 ? 0 : i < 7 ? 1 : 2;
       const idx = i < 4 ? i : i < 7 ? i - 4 : i - 7;
       const n = [4, 3, 2][row];
-      s.position.set(w / 2 + (idx - (n - 1) / 2) * u * 11, h * 0.3 - row * u * 6);
+      s.position.set(w / 2 + (idx - (n - 1) / 2) * u * 11 + (i === 8 ? u * 5.5 : 0), h * 0.3 - row * u * 6);
+      if (i === 8) s.position.set(w / 2, h * 0.3 - u * 19);
       this.end.addChild(s);
       gsap.from(s, { y: s.y - h * 0.4, duration: 0.5, delay: i * 0.05, ease: 'bounce.out' });
     }
@@ -467,12 +765,12 @@ export class Game {
     sub.anchor.set(0.5);
     sub.position.set(w / 2, h * 0.43 + u * 10);
     this.end.addChild(title, sub);
-    // call-to-action button
     const btn = new Container();
     const bw = Math.min(w * 0.7, u * 70), bh = u * 14;
     const b = new Graphics();
     b.roundRect(-bw / 2, -bh / 2 + u, bw, bh, bh / 2).fill(c.pusherDark);
     b.roundRect(-bw / 2, -bh / 2, bw, bh, bh / 2).fill(c.accent);
+    b.roundRect(-bw / 2 + bh * 0.3, -bh / 2 + u * 1.2, bw - bh * 0.6, bh * 0.22, bh * 0.11).fill({ color: 0xffffff, alpha: 0.35 });
     const bt = new Text({ text: this.cfg.copy.cta, style: this.style(u * 7, 0xffffff, c.pusherDark) });
     bt.anchor.set(0.5);
     btn.addChild(b, bt);
@@ -487,4 +785,17 @@ export class Game {
     this.end.addChild(btn);
     gsap.to(btn.scale, { x: 1.08, y: 1.08, yoyo: true, repeat: -1, duration: 0.55, ease: 'sine.inOut' });
   }
+}
+
+/** Stop any running tweens on a display object before destroying it. */
+function kill(o: Container) {
+  gsap.killTweensOf(o);
+  gsap.killTweensOf(o.scale);
+  if (!o.destroyed) o.destroy();
+}
+
+function lerpColor(a: number, b: number, t: number) {
+  const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+  const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+  return (Math.round(ar + (br - ar) * t) << 16) | (Math.round(ag + (bg - ag) * t) << 8) | Math.round(ab + (bb - ab) * t);
 }
