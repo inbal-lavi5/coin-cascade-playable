@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -p . && vite build && node scripts/size.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:all": "tsc -p . && node scripts/build-all.mjs",
+    "tune": "npx tsx scripts/tune.ts"
   },
   "dependencies": {
     "@fontsource/lilita-one": "^5.3.1",

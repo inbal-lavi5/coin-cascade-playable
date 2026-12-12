@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Sprite, Text, Texture, TextStyleOptions } from 'pixi.js';
+import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture, TextStyleOptions } from 'pixi.js';
 import gsap from 'gsap';
 import { TABLE, Disc } from './physics';
 import { makeBoard, Board, rng } from './scenario';
@@ -6,6 +6,7 @@ import { AdConfig } from './config';
 import * as sfx from './audio';
 import { track } from './analytics';
 import { openStore } from './mraid';
+import { JarBonus } from './bonus';
 
 type State = 'waiting' | 'play' | 'win' | 'end';
 
@@ -19,7 +20,9 @@ interface Particle {
 const BACK_SCALE = 0.72;  // far end of the table is drawn smaller than the near end
 const STEP = 1 / 120;     // physics step
 const AD_TIMEOUT = 28;    // seconds: go to the end card even if the player stops playing
-const COIN_VALUE = 10, GEM_VALUE = 100, BIG_WIN = 5000;
+const COIN_VALUE = 10, GEM_VALUE = 100;
+const TIER_WIN = [2500, 5000, 10000]; // amount added at each win tier
+const TOWER_COINS = 22;
 
 export class Game {
   private board: Board;
@@ -46,7 +49,20 @@ export class Game {
   private particles: Particle[] = [];
   private pile: Sprite[] = [];
   private buckets: number[] = [];
-  private tex: Record<'coin' | 'big' | 'gem' | 'star', Texture> = {} as any;
+  private tex: Record<'coin' | 'big' | 'gem' | 'star' | 'sand', Texture> = {} as any;
+  // win sequence
+  private fountainUntil = 0;
+  private banner: Text | null = null;
+  private rays: Graphics | null = null;
+  private bonus: JarBonus | null = null;
+  // cannon mechanic
+  private cannon = new Container();
+  private barrel = new Graphics();
+  private aimG = new Graphics();
+  private aiming = false;
+  private aim = { x: 0, y: 10 };
+  private cannonPos = { x: 0, y: 0 };
+  private musicOn = false;
   private hand = new Container();
   private hook!: Text;
   private winText!: Text;
@@ -69,9 +85,13 @@ export class Game {
     this.board.world.onFall = d => this.onFall(d);
     this.makeTextures();
     this.coins.sortableChildren = true;
-    this.cam.addChild(this.cabinet, this.bulbs, this.tableG, this.coins, this.fx, this.trayFront);
+    this.cam.addChild(this.cabinet, this.bulbs, this.tableG, this.coins, this.fx, this.trayFront, this.aimG, this.cannon);
     this.root.addChild(this.bg, this.bokeh, this.cam, this.rainLayer, this.hud, this.flash, this.end);
     app.stage.addChild(this.root);
+    // Full-screen effect layers must not swallow taps meant for the jars or the CTA button below/above them.
+    this.flash.eventMode = 'none';
+    this.rainLayer.eventMode = 'none';
+    this.hand.eventMode = 'none';
     this.buildBokeh();
     this.buildTower();
     this.buildHud();
@@ -79,7 +99,16 @@ export class Game {
     window.addEventListener('resize', () => this.layout());
     app.stage.eventMode = 'static';
     app.stage.hitArea = app.screen;
-    app.stage.on('pointerdown', e => this.onTap(e.global.x));
+    if (cfg.mechanic === 'cannon') {
+      this.buildCannon();
+      app.stage.on('pointerdown', e => { this.firstInput(); if (this.state !== 'play') return; this.aiming = true; this.setAim(e.global.x, e.global.y); });
+      app.stage.on('pointermove', e => { if (this.aiming) this.setAim(e.global.x, e.global.y); });
+      const release = () => { if (!this.aiming) return; this.aiming = false; this.aimG.clear(); this.fire(); };
+      app.stage.on('pointerup', release);
+      app.stage.on('pointerupoutside', release);
+    } else {
+      app.stage.on('pointerdown', e => { this.firstInput(); this.onTap(e.global.x); });
+    }
     app.ticker.add(t => this.update(Math.min(t.deltaMS / 1000, 0.05)));
   }
 
@@ -121,14 +150,12 @@ export class Game {
 
   private gemGraphic(rx: number) {
     const ry = rx * 0.62, g = new Graphics();
-    const hue = [0xff2e7e, 0x2ec5ff, 0x9b5cff];
-    const col = hue[0];
+    const col = this.cfg.theme.gem;
     g.ellipse(rx, ry * 1.35, rx * 0.95, ry * 0.45).fill({ color: 0x000000, alpha: 0.3 });
     g.poly([rx * 0.25, ry * 0.55, rx * 0.6, 0, rx * 1.4, 0, rx * 1.75, ry * 0.55, rx, ry * 1.5]).fill(col);
     g.poly([rx * 0.25, ry * 0.55, rx * 1.75, ry * 0.55, rx, ry * 1.5]).fill({ color: 0x000000, alpha: 0.25 });
     g.poly([rx * 0.6, 0, rx * 1.0, ry * 0.55, rx * 0.25, ry * 0.55]).fill({ color: 0xffffff, alpha: 0.35 });
     g.poly([rx * 0.8, ry * 0.12, rx * 1.1, ry * 0.12, rx * 0.95, ry * 0.4]).fill({ color: 0xffffff, alpha: 0.8 });
-    void hue;
     return g;
   }
 
@@ -145,6 +172,7 @@ export class Game {
     this.tex.big = r.generateTexture({ target: this.coinGraphic(64), resolution: 2 });
     this.tex.gem = r.generateTexture({ target: this.gemGraphic(44), resolution: 2 });
     this.tex.star = r.generateTexture({ target: this.starGraphic(), resolution: 2 });
+    this.tex.sand = r.generateTexture({ target: new Graphics().circle(6, 6, 6).fill(0xffffff), resolution: 2 });
   }
 
   // =====================================================================
@@ -219,7 +247,12 @@ export class Game {
     for (let i = 0; i < 26; i++) {
       const g = new Graphics();
       const col = cols[i % cols.length];
-      for (let k = 5; k >= 1; k--) g.circle(0, 0, k * 6).fill({ color: col, alpha: 0.05 });
+      if (this.cfg.ambience === 'bubbles') {
+        g.circle(0, 0, 12).fill({ color: 0xffffff, alpha: 0.06 }).stroke({ width: 2, color: 0xffffff, alpha: 0.5 });
+        g.circle(-4, -4, 3).fill({ color: 0xffffff, alpha: 0.7 });
+      } else {
+        for (let k = 5; k >= 1; k--) g.circle(0, 0, k * 6).fill({ color: col, alpha: 0.05 });
+      }
       (g as any).seed = r();
       this.bokeh.addChild(g);
     }
@@ -285,8 +318,13 @@ export class Game {
   // =====================================================================
   // Input: tap drops a coin
   // =====================================================================
-  private onTap(px: number) {
+  /** Sound may only start after the player touches the ad. */
+  private firstInput() {
     sfx.unlockAudio();
+    if (!this.musicOn) { this.musicOn = true; sfx.startMusic(); }
+  }
+
+  private onTap(px: number) {
     if (this.state !== 'play') return;
     if (this.clock - this.lastDrop < 0.12) return;
     this.lastDrop = this.clock;
@@ -345,6 +383,9 @@ export class Game {
     this.updateTower();
     this.updateParticles(dt);
     this.updateLights();
+    if (this.clock < this.fountainUntil) this.emitFountain(rawDt);
+    if (this.bonus) this.bonus.update(rawDt);
+    if (this.cfg.mechanic === 'cannon') this.updateCannon();
     if (this.clock > this.nextGlint && this.sprites.size) {
       this.nextGlint = this.clock + 0.18;
       const arr = [...this.sprites.values()];
@@ -364,15 +405,18 @@ export class Game {
   }
 
   private updateLights() {
-    const party = this.state === 'win' || this.state === 'end';
-    const speed = party ? 18 : 7;
+    // Fast alternating bulbs only during the win; the end card stays calm (no strobing, per ad best practice).
+    const party = this.state === 'win';
+    const speed = party ? 16 : this.state === 'end' ? 4 : 7;
     const tick = Math.floor(this.clock * speed);
     this.bulbs.children.forEach((b, i) => {
       b.alpha = party ? ((i + tick) % 2 ? 1 : 0.25) : ((i + tick) % 4 === 0 ? 1 : 0.35);
     });
     this.bokeh.children.forEach((b, i) => {
       b.alpha = 0.55 + 0.45 * Math.sin(this.clock * (0.6 + (i % 5) * 0.2) + i);
-      b.y -= this.u * 0.6 * (0.3 + (i % 3) * 0.2) * (1 / 60);
+      const bubbles = this.cfg.ambience === 'bubbles';
+      b.y -= this.u * (bubbles ? 6 : 0.6) * (0.3 + (i % 3) * 0.2) * (1 / 60);
+      if (bubbles) b.x += Math.sin(this.clock * 2 + i) * this.u * 0.05;
       if (b.y < -this.u * 10) b.y = this.h + this.u * 10;
     });
   }
@@ -406,7 +450,7 @@ export class Game {
     const near = t.fallen ? 0 : Math.max(0, Math.min(1, (t.y - (L - 1.4)) / 1.4));
     const glow = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(this.clock * (6 + near * 14)));
     g.rect(this.sx(-W / 2, L) - pad * 1.3, this.sy(L), this.sx(W / 2, L) - this.sx(-W / 2, L) + pad * 2.6, u * 1.8).fill(c.tableEdge);
-    g.rect(this.sx(-W / 2, L) - pad * 1.3, this.sy(L) - u * 0.7, this.sx(W / 2, L) - this.sx(-W / 2, L) + pad * 2.6, u * 0.7).fill({ color: near > 0.4 ? 0xff2e7e : c.accent, alpha: glow * 0.9 });
+    g.rect(this.sx(-W / 2, L) - pad * 1.3, this.sy(L) - u * 0.7, this.sx(W / 2, L) - this.sx(-W / 2, L) + pad * 2.6, u * 0.7).fill({ color: near > 0.4 ? c.hot : c.accent, alpha: glow * 0.9 });
   }
 
   private syncCoins() {
@@ -429,7 +473,7 @@ export class Game {
   // The tower: a wobbling stack that is the hook of the ad
   // =====================================================================
   private buildTower() {
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < TOWER_COINS; i++) {
       const s = new Sprite(this.tex.big);
       s.anchor.set(0.5, 0.45);
       this.tower.addChild(s);
@@ -448,7 +492,7 @@ export class Game {
     const wob = Math.sin(this.clock * (5 + near * 12)) * (0.2 + near * 1.4);
     this.towerCoins.forEach((s, i) => {
       s.scale.set(sc);
-      const lean = (i / 16) ** 2;
+      const lean = (i / TOWER_COINS) ** 2;
       s.position.set(wob * lean * this.u * 2.4 + Math.sin(i * 2.1) * this.u * 0.35, -i * step + near * lean * this.u * 4);
       s.rotation = wob * lean * 0.06;
     });
@@ -457,7 +501,7 @@ export class Game {
     if (near > 0.55 && !this.almostShown && this.state === 'play') {
       this.almostShown = true;
       sfx.creak();
-      this.popText('ALMOST!', this.tower.x, this.tower.y - step * 18, 0xff2e7e, 8);
+      this.popText('ALMOST!', this.tower.x, this.tower.y - step * (TOWER_COINS + 3), this.cfg.theme.hot, 9);
     }
   }
 
@@ -573,11 +617,14 @@ export class Game {
     this.state = 'win';
     track('tower_fall', { taps: this.taps });
     this.showHand(false);
+    this.aiming = false; this.aimG.clear();
     this.frozen = true;
-    // 1) Anticipation: slow motion, camera pushes in on the tower, heartbeat.
+    // 1) Anticipation: physics freezes, the camera pushes in on the tower, a riser builds and the music drops out.
     sfx.heartbeat();
-    gsap.to(this.camState, { zoom: 1.22, fx: this.tower.x, fy: this.tower.y - this.u * 8, duration: 0.45, ease: 'power2.out' });
-    gsap.delayedCall(0.55, () => this.topple());
+    sfx.riser(0.6);
+    sfx.duckMusic(0.05, 1.4);
+    gsap.to(this.camState, { zoom: 1.3, fx: this.tower.x, fy: this.tower.y - this.u * 10, duration: 0.5, ease: 'power2.out' });
+    gsap.delayedCall(0.6, () => this.topple());
   }
 
   private topple() {
@@ -589,68 +636,126 @@ export class Game {
       s.position.set(gx, gy);
       this.fx.addChild(s);
       const f = i / this.towerCoins.length;
-      this.particles.push({ s, vx: (Math.random() - 0.5) * u * 40 + Math.sin(i) * u * 15 * f, vy: -u * (10 + 50 * f * Math.random()), spin: 4 + Math.random() * 10, life: 0, mode: 'tray', bounced: false, settled: false });
+      this.particles.push({ s, vx: (Math.random() - 0.5) * u * 60 + Math.sin(i) * u * 20 * f, vy: -u * (10 + 70 * f * Math.random()), spin: 4 + Math.random() * 10, life: 0, mode: 'tray', bounced: false, settled: false });
     });
     this.towerCoins = [];
     this.tower.visible = false;
     this.frozen = false;
-    // 3) Release: camera snaps back with a punch, flash, boom, and the whole front spills.
-    gsap.to(this.camState, { zoom: 1, fx: this.w / 2, fy: this.h / 2, duration: 0.7, ease: 'back.out(2)' });
-    gsap.delayedCall(0.35, () => {
-      sfx.boom();
-      sfx.collapse();
-      this.shakeAmt = this.u * 5;
-      this.flash.clear().rect(0, 0, this.w, this.h).fill(0xffffff);
-      this.flash.alpha = 0.75;
-      gsap.to(this.flash, { alpha: 0, duration: 0.45 });
-    });
-    for (const c of this.board.world.discs) if (!c.fallen && c.y > TABLE.L - 6) c.vy += 6 + Math.random() * 10 * (c.y / TABLE.L);
-    // A burst of extra coins from the impact point.
-    for (let i = 0; i < 40; i++) {
-      const s = new Sprite(this.tex.coin);
-      s.anchor.set(0.5);
-      s.scale.set(this.coinSize(0.55, TABLE.L) * (0.8 + Math.random() * 0.5));
-      s.position.set(this.tower.x + (Math.random() - 0.5) * u * 10, this.tower.y - Math.random() * u * 10);
-      this.fx.addChild(s);
-      this.particles.push({ s, vx: (Math.random() - 0.5) * u * 120, vy: -u * (60 + Math.random() * 90), spin: 5 + Math.random() * 12, life: 0, mode: 'tray', bounced: false, settled: false });
+    // 3) Release: camera punches out past normal and settles, shockwave, boom, crash, and the whole front spills.
+    gsap.to(this.camState, { zoom: 0.94, fx: this.w / 2, fy: this.h / 2, duration: 0.25, ease: 'power3.out' });
+    gsap.to(this.camState, { zoom: 1, duration: 0.6, delay: 0.25, ease: 'elastic.out(1, 0.5)' });
+    sfx.boom();
+    sfx.collapse();
+    sfx.crash(0.4);
+    sfx.setParty(true);
+    this.shakeAmt = u * 7;
+    this.colorFlash(this.cfg.theme.coinLight, 0.55);
+    this.shockwave(this.tower.x, this.tower.y);
+    for (const c of this.board.world.discs) if (!c.fallen && c.y > TABLE.L - 7) c.vy += 7 + Math.random() * 12 * (c.y / TABLE.L);
+    this.burst(this.tower.x, this.tower.y, 90);
+    this.fountainUntil = this.clock + 3;
+    if (this.cfg.bonus === 'jars') {
+      gsap.delayedCall(0.7, () => this.showTier(0));
+      gsap.delayedCall(2.3, () => this.startBonus());
+    } else {
+      gsap.delayedCall(0.7, () => this.showTier(0));
+      gsap.delayedCall(1.9, () => this.showTier(1));
+      gsap.delayedCall(3.1, () => this.showTier(2));
+      gsap.delayedCall(6.4, () => this.showEnd());
     }
-    gsap.delayedCall(0.8, () => this.bigWinBanner());
-    gsap.delayedCall(5.4, () => this.showEnd());
   }
 
-  private bigWinBanner() {
-    sfx.fanfare();
-    const c = this.cfg.theme, u = this.u;
-    const rays = new Graphics();
-    const R = Math.max(this.w, this.h) * 0.7;
-    for (let i = 0; i < 18; i++) {
-      const a = (i / 18) * Math.PI * 2, b = a + Math.PI / 24;
-      rays.poly([0, 0, Math.cos(a) * R, Math.sin(a) * R, Math.cos(b) * R, Math.sin(b) * R]).fill({ color: c.coinLight, alpha: 0.14 });
+  /** Coins thrown up and out from a point; they land in the tray. */
+  private burst(x: number, y: number, n: number) {
+    const u = this.u;
+    for (let i = 0; i < n; i++) {
+      const s = new Sprite(Math.random() < 0.1 ? this.tex.gem : this.tex.coin);
+      s.anchor.set(0.5);
+      s.scale.set(this.coinSize(0.55, TABLE.L) * (0.8 + Math.random() * 0.6));
+      s.position.set(x + (Math.random() - 0.5) * u * 10, y - Math.random() * u * 10);
+      this.fx.addChild(s);
+      this.particles.push({ s, vx: (Math.random() - 0.5) * u * 150, vy: -u * (70 + Math.random() * 110), spin: 5 + Math.random() * 12, life: 0, mode: 'tray', bounced: false, settled: false });
     }
-    const cy = this.h * 0.45;
-    rays.position.set(this.w / 2, cy);
-    this.hud.addChildAt(rays, 0);
-    rays.alpha = 0;
-    gsap.to(rays, { alpha: 1, duration: 0.3 });
-    gsap.to(rays, { rotation: Math.PI, duration: 8, ease: 'none' });
-    const size = Math.min(u * 17, this.w / 6);
-    const t = new Text({ text: this.cfg.copy.bigWin, style: this.style(size, c.coin, c.coinDark) });
+  }
+
+  /** While the win plays, coins keep gushing over the lip so the tray overflows. */
+  private emitFountain(dt: number) {
+    const n = Math.random() < dt * 45 ? 1 : 0;
+    for (let i = 0; i < n; i++) {
+      const x = this.sx((Math.random() - 0.5) * TABLE.W * 0.9, TABLE.L);
+      const s = new Sprite(this.tex.coin);
+      s.anchor.set(0.5);
+      s.scale.set(this.coinSize(0.55, TABLE.L));
+      s.position.set(x, this.sy(TABLE.L));
+      this.fx.addChild(s);
+      this.particles.push({ s, vx: (Math.random() - 0.5) * this.u * 30, vy: -this.u * (20 + Math.random() * 50), spin: 6 + Math.random() * 8, life: 0, mode: 'tray', bounced: false, settled: false });
+    }
+  }
+
+  private shockwave(x: number, y: number) {
+    for (let i = 0; i < 2; i++) {
+      const g = new Graphics();
+      g.ellipse(0, 0, this.u * 10, this.u * 5).stroke({ width: this.u * (1.6 - i * 0.6), color: i ? this.cfg.theme.accent : 0xffffff, alpha: 0.9 });
+      g.position.set(x, y);
+      this.fx.addChild(g);
+      gsap.to(g.scale, { x: 9, y: 9, duration: 0.7 + i * 0.2, delay: i * 0.08, ease: 'power2.out' });
+      gsap.to(g, { alpha: 0, duration: 0.7 + i * 0.2, delay: i * 0.08, onComplete: () => kill(g) });
+    }
+  }
+
+  /** A soft coloured flash (not a white strobe). */
+  private colorFlash(color: number, alpha: number) {
+    this.flash.clear().rect(0, 0, this.w, this.h).fill(color);
+    this.flash.alpha = alpha;
+    gsap.to(this.flash, { alpha: 0, duration: 0.5 });
+  }
+
+  /** Win tiers climb like a slot machine: BIG, MEGA, EPIC. Each one is bigger, louder and adds to the counter. */
+  private showTier(tier: number, add = TIER_WIN[tier]) {
+    const c = this.cfg.theme, u = this.u;
+    sfx.stinger(tier);
+    if (!this.rays) {
+      const rays = new Graphics();
+      const R = Math.max(this.w, this.h) * 0.75;
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * Math.PI * 2, b = a + Math.PI / 24;
+        rays.poly([0, 0, Math.cos(a) * R, Math.sin(a) * R, Math.cos(b) * R, Math.sin(b) * R]).fill({ color: c.coinLight, alpha: 0.14 });
+      }
+      rays.position.set(this.w / 2, this.h * 0.45);
+      rays.alpha = 0;
+      this.hud.addChildAt(rays, 0);
+      gsap.to(rays, { alpha: 1, duration: 0.3 });
+      gsap.to(rays, { rotation: Math.PI * 2, duration: 12, ease: 'none', repeat: -1 });
+      this.rays = rays;
+    }
+    gsap.fromTo(this.rays.scale, { x: 0.6, y: 0.6 }, { x: 1, y: 1, duration: 0.5, ease: 'back.out(2)' });
+    if (this.banner) { const old = this.banner; gsap.to(old.scale, { x: 0, y: 0, duration: 0.15, onComplete: () => kill(old) }); }
+    const size = Math.min(u * (14 + tier * 3), this.w / (6.2 - tier * 0.3));
+    const fills = [c.coin, c.hot, c.accent];
+    const t = new Text({ text: this.cfg.copy.bigWin[tier] ?? 'WIN!', style: this.style(size, fills[tier] ?? c.coin, c.coinDark) });
     t.anchor.set(0.5);
-    t.position.set(this.w / 2, cy);
+    t.position.set(this.w / 2, this.h * 0.45);
     t.scale.set(0);
     this.hud.addChild(t);
-    gsap.to(t.scale, { x: 1, y: 1, duration: 0.8, ease: 'elastic.out(1, 0.45)' });
-    gsap.to(t, { rotation: 0.05, yoyo: true, repeat: -1, duration: 0.35, ease: 'sine.inOut' });
-    const amount = new Text({ text: `+${BIG_WIN.toLocaleString('en-US')}`, style: this.style(size * 0.55, 0xffffff, c.coinDark) });
-    amount.anchor.set(0.5);
-    amount.position.set(this.w / 2, cy + size * 0.85);
-    amount.alpha = 0;
-    this.hud.addChild(amount);
-    gsap.to(amount, { alpha: 1, duration: 0.3, delay: 0.4 });
-    gsap.from(amount.scale, { x: 2, y: 2, duration: 0.4, delay: 0.4, ease: 'back.out(2)' });
-    // coin rain over the whole screen
-    for (let i = 0; i < 70; i++) {
-      gsap.delayedCall(i * 0.025, () => {
+    this.banner = t;
+    gsap.to(t.scale, { x: 1, y: 1, duration: 0.7, ease: 'elastic.out(1, 0.4)' });
+    gsap.to(t, { rotation: 0.05, yoyo: true, repeat: -1, duration: 0.3, ease: 'sine.inOut' });
+    this.shakeAmt = Math.max(this.shakeAmt, u * (2 + tier * 1.5));
+    this.colorFlash(fills[tier] ?? c.coin, 0.25);
+    this.burst(this.w / 2, this.sy(TABLE.L), 25 + tier * 15);
+    this.rain(25 + tier * 20);
+    let last = 0;
+    gsap.to(this.win, {
+      value: this.win.value + add, duration: 1.1, ease: 'power2.out',
+      onUpdate: () => { if (this.clock - last > 0.045) { last = this.clock; sfx.tick(); } },
+    });
+    gsap.fromTo(this.winText.scale, { x: 1.6, y: 1.6 }, { x: 1, y: 1, duration: 0.45, ease: 'back.out(2)' });
+  }
+
+  private rain(n: number) {
+    const u = this.u;
+    for (let i = 0; i < n; i++) {
+      gsap.delayedCall(i * 0.02, () => {
         const s = new Sprite(Math.random() < 0.12 ? this.tex.gem : this.tex.coin);
         s.anchor.set(0.5);
         s.scale.set((u * (5 + Math.random() * 4)) / this.tex.coin.width * 2);
@@ -659,12 +764,111 @@ export class Game {
         this.particles.push({ s, vx: (Math.random() - 0.5) * u * 20, vy: u * (20 + Math.random() * 40), spin: 4 + Math.random() * 10, life: 0, mode: 'rain', bounced: false, settled: false });
       });
     }
-    let last = 0;
-    gsap.to(this.win, {
-      value: this.win.value + BIG_WIN, duration: 2.6, ease: 'power2.out',
-      onUpdate: () => { if (this.clock - last > 0.05) { last = this.clock; sfx.tick(); } },
+  }
+
+  // ---------- "Peg Board" variant: pick a jar ----------
+  private startBonus() {
+    if (this.banner) { const old = this.banner; this.banner = null; gsap.to(old, { alpha: 0, duration: 0.2, onComplete: () => kill(old) }); }
+    if (this.rays) gsap.to(this.rays, { alpha: 0.3, duration: 0.3 });
+    this.bonus = new JarBonus({ w: this.w, h: this.h, u: this.u, cfg: this.cfg, sand: this.tex.sand, style: (a, b, c) => this.style(a, b, c) }, mult => {
+      const b = this.bonus!;
+      gsap.to(b, { alpha: 0, duration: 0.3, onComplete: () => { kill(b); this.bonus = null; } });
+      if (this.rays) gsap.to(this.rays, { alpha: 1, duration: 0.3 });
+      this.fountainUntil = this.clock + 2.5;
+      this.showTier(2, TIER_WIN[0] * (mult - 1) + TIER_WIN[2]);
+      gsap.delayedCall(3.4, () => this.showEnd());
     });
-    gsap.fromTo(this.winText.scale, { x: 1.5, y: 1.5 }, { x: 1, y: 1, duration: 0.45, repeat: 5, ease: 'back.out(2)' });
+    this.hud.addChild(this.bonus);
+  }
+
+  // ---------- "Coin Cannon" variant: coin cannon ----------
+  private buildCannon() {
+    const c = this.cfg.theme;
+    const base = new Graphics();
+    base.ellipse(0, 22, 46, 16).fill({ color: 0x000000, alpha: 0.35 });
+    base.roundRect(-40, 0, 80, 34, 14).fill(c.coinDark);
+    base.circle(0, 4, 30).fill(c.bg2).stroke({ width: 6, color: c.coin });
+    this.barrel.roundRect(-16, -86, 32, 92, 12).fill(c.coin).stroke({ width: 4, color: c.coinDark });
+    this.barrel.roundRect(-22, -92, 44, 18, 8).fill(c.accent).stroke({ width: 4, color: c.coinDark });
+    this.barrel.rect(-8, -80, 6, 70).fill({ color: 0xffffff, alpha: 0.45 });
+    this.cannon.addChild(this.barrel, base);
+  }
+
+  private setAim(px: number, py: number) {
+    const pf = this.board.world.pusher.front;
+    const ty = Math.max(pf + 0.7, Math.min(TABLE.L - 0.5, (py - this.top) / (this.k * this.fore)));
+    const tx = Math.max(-4.3, Math.min(4.3, (px - this.cx) / (this.k * this.scaleAt(ty))));
+    this.aim = { x: tx, y: ty };
+    this.showHand(false);
+    gsap.to(this.hook, { alpha: 0, duration: 0.3 });
+  }
+
+  private updateCannon() {
+    const tx = this.sx(this.aim.x, this.aim.y), ty = this.sy(this.aim.y);
+    const cp = this.cannonPos;
+    this.barrel.rotation = Math.atan2(tx - cp.x, -(ty - cp.y));
+    if (!this.aiming) return;
+    // dotted arc and a target ring on the table
+    const g = this.aimG;
+    g.clear();
+    const mid = { x: (cp.x + tx) / 2, y: Math.min(cp.y, ty) - this.u * 25 };
+    for (let i = 1; i < 14; i++) {
+      const t = i / 14, a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, d = t * t;
+      g.circle(a * cp.x + b * mid.x + d * tx, a * cp.y + b * mid.y + d * ty, this.u * (0.5 + t * 0.4)).fill({ color: 0xffffff, alpha: 0.85 });
+    }
+    const r = this.u * 4 * this.scaleAt(this.aim.y);
+    g.ellipse(tx, ty, r, r * 0.5).stroke({ width: this.u * 0.6, color: this.cfg.theme.hot });
+    g.ellipse(tx, ty, r * 0.4, r * 0.2).fill({ color: this.cfg.theme.hot, alpha: 0.6 });
+  }
+
+  private fire() {
+    if (this.state !== 'play') return;
+    if (this.clock - this.lastDrop < 0.25) return;
+    this.lastDrop = this.clock;
+    this.taps++;
+    this.lastTap = this.clock;
+    if (this.taps === 1) track('first_tap'); else track('tap', { n: this.taps });
+    const { x: tx, y: ty } = this.aim;
+    const end = { x: this.sx(tx, ty), y: this.sy(ty) };
+    const cp = this.cannonPos;
+    const mid = { x: (cp.x + end.x) / 2, y: Math.min(cp.y, end.y) - this.u * 25 };
+    sfx.cannon(); sfx.whoosh();
+    gsap.fromTo(this.barrel.scale, { y: 0.75 }, { y: 1, duration: 0.3, ease: 'back.out(3)' });
+    this.sparkles(cp.x, cp.y - this.u * 10, 5);
+    const s = new Sprite(this.tex.coin);
+    s.anchor.set(0.5, 0.45);
+    s.zIndex = 1000;
+    this.coins.addChild(s);
+    const target = this.coinSize(0.55, ty);
+    const p = { t: 0 };
+    gsap.to(p, {
+      t: 1, duration: 0.42, ease: 'none',
+      onUpdate: () => {
+        const t = p.t, a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, d = t * t;
+        s.position.set(a * cp.x + b * mid.x + d * end.x, a * cp.y + b * mid.y + d * end.y);
+        s.scale.set(target * (1.8 - 0.8 * t), target * (1.8 - 0.8 * t) * Math.abs(Math.cos(t * 9)) + target * 0.2);
+      },
+      onComplete: () => {
+        const world = this.board.world;
+        const d = world.add(tx, ty);
+        this.sprites.set(d.id, s);
+        // Impact: push everything nearby away from the landing point. Hitting near the tower shoves it forward.
+        for (const o of world.discs) {
+          if (o.fallen || o === d) continue;
+          const dx = o.x - tx, dy = o.y - ty, dist = Math.hypot(dx, dy);
+          if (dist > 2.6 || dist < 1e-3) continue;
+          const f = (2.6 - dist) * (o.kind === 'tower' ? 1.6 : 4);
+          o.vx += (dx / dist) * f; o.vy += Math.max(0, dy / dist) * f + f * 0.3;
+        }
+        const tw = this.board.tower;
+        if (!tw.fallen) tw.vy += 0.55;
+        sfx.drop(); sfx.crash(0.08);
+        gsap.fromTo(s.scale, { x: target * 1.4, y: target * 0.5 }, { x: target, y: target, duration: 0.35, ease: 'elastic.out(1.2, 0.4)' });
+        this.dustRing(s.x, s.y, target * 1.6);
+        this.sparkles(s.x, s.y, 6);
+        this.shakeAmt = Math.max(this.shakeAmt, this.u * 1.2);
+      },
+    });
   }
 
   // =====================================================================
@@ -707,12 +911,18 @@ export class Game {
       this.hook.style.fontSize = Math.min(u * 8, side / 3.5);
       this.hookY = this.h * 0.5;
       this.hook.position.set(this.w - side, this.hookY);
+      this.cannonPos = { x: this.w - side, y: this.h * 0.82 };
     } else {
-      this.hook.style.wordWrap = false;
-      this.hook.style.fontSize = Math.min(u * 7, this.w / 12);
-      this.hookY = this.tray.floor + u * 10;
+      const cannon = this.cfg.mechanic === 'cannon';
+      this.hook.style.wordWrap = cannon;
+      this.hook.style.wordWrapWidth = this.w * 0.9;
+      this.hook.style.fontSize = Math.min(u * (cannon ? 6 : 7), this.w / (cannon ? 14 : 12));
+      this.hookY = this.tray.floor + u * (cannon ? 7 : 10);
       this.hook.position.set(this.w / 2, this.hookY);
+      this.cannonPos = { x: this.w / 2, y: Math.min(this.h * 0.95, this.tray.floor + u * 30) };
     }
+    this.cannon.position.set(this.cannonPos.x, this.cannonPos.y);
+    this.cannon.scale.set(u / 4.5);
     this.placeHand();
   }
 
@@ -776,6 +986,7 @@ export class Game {
     btn.addChild(b, bt);
     btn.position.set(w / 2, h * 0.68);
     btn.eventMode = 'static';
+    btn.hitArea = new Rectangle(-bw / 2, -bh / 2, bw, bh + u);
     btn.cursor = 'pointer';
     btn.on('pointertap', () => {
       sfx.ctaPop();

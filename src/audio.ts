@@ -3,6 +3,8 @@
 
 let ctx: AudioContext | null = null;
 let master: GainNode;
+let verb: GainNode;      // send to a generated reverb, for the big moments
+let musicBus: GainNode;  // background music, ducked under the big win
 
 export function unlockAudio() {
   if (!ctx) {
@@ -13,6 +15,16 @@ export function unlockAudio() {
     master.gain.value = 0.7;
     const comp = ctx.createDynamicsCompressor();
     master.connect(comp).connect(ctx.destination);
+    // Reverb: an impulse response made of decaying noise (no audio files needed).
+    const conv = ctx.createConvolver();
+    const len = Math.floor(ctx.sampleRate * 2.2);
+    const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+    conv.buffer = ir;
+    verb = ctx.createGain(); verb.gain.value = 0.35;
+    verb.connect(conv).connect(master);
+    musicBus = ctx.createGain(); musicBus.gain.value = 0.5;
+    musicBus.connect(master);
   }
   if (ctx.state === 'suspended') ctx.resume();
 }
@@ -22,7 +34,7 @@ export function setAudioPaused(paused: boolean) {
   if (paused) ctx.suspend(); else ctx.resume();
 }
 
-function tone(freq: number, start: number, dur: number, type: OscillatorType, vol: number, bend = 1) {
+function tone(freq: number, start: number, dur: number, type: OscillatorType, vol: number, bend = 1, out?: AudioNode, wet = 0) {
   if (!ctx) return;
   const o = ctx.createOscillator();
   const g = ctx.createGain();
@@ -32,12 +44,14 @@ function tone(freq: number, start: number, dur: number, type: OscillatorType, vo
   g.gain.setValueAtTime(0, start);
   g.gain.linearRampToValueAtTime(vol, start + 0.004);
   g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-  o.connect(g).connect(master);
+  g.connect(out ?? master);
+  if (wet > 0) { const w = ctx.createGain(); w.gain.value = wet; g.connect(w).connect(verb); }
+  o.connect(g);
   o.start(start);
   o.stop(start + dur + 0.02);
 }
 
-function noise(start: number, dur: number, vol: number, from: number, to: number) {
+function noise(start: number, dur: number, vol: number, from: number, to: number, type: BiquadFilterType = 'lowpass', out?: AudioNode) {
   if (!ctx) return;
   const len = Math.floor(ctx.sampleRate * dur);
   const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -46,12 +60,12 @@ function noise(start: number, dur: number, vol: number, from: number, to: number
   const src = ctx.createBufferSource();
   src.buffer = buf;
   const f = ctx.createBiquadFilter();
-  f.type = 'lowpass';
+  f.type = type;
   f.frequency.setValueAtTime(from, start);
   f.frequency.exponentialRampToValueAtTime(to, start + dur);
   const g = ctx.createGain();
   g.gain.value = vol;
-  src.connect(f).connect(g).connect(master);
+  src.connect(f).connect(g).connect(out ?? master);
   src.start(start);
 }
 
@@ -170,4 +184,123 @@ export function pileClink() {
   if (!ctx) return;
   tone(300 + Math.random() * 80, ctx.currentTime, 0.05, 'triangle', 0.06, 0.6);
   clink(0.35);
+}
+
+
+// ---------------------------------------------------------------------------
+// Big-moment sounds
+// ---------------------------------------------------------------------------
+
+/** Rising tension sweep for the slow-motion moment, timed to end on the impact. */
+export function riser(dur = 0.55) {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  noise(t, dur, 0.5, 400, 9000, 'bandpass');
+  tone(110, t, dur, 'sawtooth', 0.12, 4, undefined, 0.3);
+  tone(165, t, dur, 'sawtooth', 0.08, 4, undefined, 0.3);
+}
+
+/** Crash cymbal: bright noise with a long tail. */
+export function crash(vol = 0.35) {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  noise(t, 1.8, vol, 9000, 3000, 'highpass');
+  const w = ctx.createGain(); w.gain.value = 1;
+  noise(t, 1.8, vol * 0.6, 8000, 2500, 'highpass', verb);
+}
+
+/** Brassy stinger chord for each win tier; tier 0, 1, 2 climb in pitch. */
+export function stinger(tier: number) {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const root = [261.63, 329.63, 392][tier] ?? 392;
+  for (const r of [1, 1.26, 1.5, 2]) {
+    const f = root * r;
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
+    const o2 = ctx.createOscillator(); o2.type = 'sawtooth'; o2.frequency.value = f * 1.006;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(400, t); lp.frequency.exponentialRampToValueAtTime(4200, t + 0.12); lp.frequency.exponentialRampToValueAtTime(1200, t + 1.2);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.07, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+    o.connect(lp); o2.connect(lp); lp.connect(g); g.connect(master);
+    const w = ctx.createGain(); w.gain.value = 0.6; g.connect(w).connect(verb);
+    o.start(t); o2.start(t); o.stop(t + 1.5); o2.stop(t + 1.5);
+  }
+  tone(root / 4, t, 0.8, 'sine', 0.5, 0.5);
+  crash(0.25 + tier * 0.08);
+}
+
+/** Cannon shot: low thump plus a burst of air. */
+export function cannon() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  tone(90, t, 0.25, 'sine', 0.7, 0.4);
+  noise(t, 0.3, 0.5, 2500, 300);
+}
+
+/** Continuous sand pour: returns a stop function. */
+export function pour(): () => void {
+  if (!ctx) return () => {};
+  const c = ctx;
+  const len = c.sampleRate * 2;
+  const buf = c.createBuffer(1, len, c.sampleRate);
+  const ch = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+  const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
+  const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2400; f.Q.value = 0.7;
+  const g = c.createGain(); g.gain.setValueAtTime(0, c.currentTime); g.gain.linearRampToValueAtTime(0.18, c.currentTime + 0.2);
+  src.connect(f).connect(g).connect(master);
+  src.start();
+  return () => { g.gain.linearRampToValueAtTime(0, c.currentTime + 0.3); src.stop(c.currentTime + 0.35); };
+}
+
+// ---------------------------------------------------------------------------
+// Background music: a small step sequencer (kick, hats, bass, plucked arpeggio)
+// ---------------------------------------------------------------------------
+let musicTimer = 0;
+let nextNote = 0;
+let step = 0;
+let party = false;
+const BPM = 118;
+// C - Am - F - G, one chord per bar
+const CHORDS = [[261.63, 329.63, 392], [220, 261.63, 329.63], [174.61, 220, 261.63], [196, 246.94, 293.66]];
+
+function scheduleStep(i: number, t: number) {
+  const bar = Math.floor(i / 16) % 4, s16 = i % 16;
+  const chord = CHORDS[bar];
+  // kick on every beat
+  if (s16 % 4 === 0) tone(120, t, 0.22, 'sine', party ? 0.55 : 0.4, 0.35, musicBus);
+  // clap on 2 and 4 when partying
+  if (party && (s16 === 4 || s16 === 12)) noise(t, 0.15, 0.25, 3000, 1200, 'bandpass', musicBus);
+  // offbeat hats
+  if (s16 % 4 === 2 || (party && s16 % 2 === 1)) noise(t, 0.04, 0.12, 9000, 7000, 'highpass', musicBus);
+  // bass on the 1 and the "and" of 3
+  if (s16 === 0 || s16 === 10) tone(chord[0] / 4, t, 0.3, 'triangle', 0.3, 1, musicBus);
+  // pluck arpeggio
+  if (s16 % 2 === 0) {
+    const n = chord[(s16 / 2) % 3] * (s16 >= 8 ? 2 : 1);
+    tone(n * 2, t, 0.16, 'square', party ? 0.04 : 0.025, 1, musicBus, 0.15);
+  }
+}
+
+export function startMusic() {
+  if (!ctx || musicTimer) return;
+  nextNote = ctx.currentTime + 0.05;
+  musicTimer = window.setInterval(() => {
+    if (!ctx || ctx.state !== 'running') return;
+    const spb = 60 / BPM / 4;
+    while (nextNote < ctx.currentTime + 0.12) { scheduleStep(step++, nextNote); nextNote += spb; }
+  }, 25);
+}
+
+/** Switch the music to its louder, busier "party" version for the big win. */
+export function setParty(on: boolean) { party = on; }
+
+/** Duck the music briefly (for the impact) and bring it back. */
+export function duckMusic(depth = 0.1, back = 1.2) {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  musicBus.gain.cancelScheduledValues(t);
+  musicBus.gain.setValueAtTime(depth, t);
+  musicBus.gain.linearRampToValueAtTime(0.6, t + back);
 }
