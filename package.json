@@ -1,0 +1,22 @@
+{
+  "name": "coin-cascade-playable",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p . && vite build && node scripts/size.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource/lilita-one": "^5.3.1",
+    "gsap": "^3.15.1",
+    "pixi.js": "^8.23.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  }
+}
