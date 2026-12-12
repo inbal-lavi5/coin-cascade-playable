@@ -6,9 +6,10 @@ import { AdConfig } from './config';
 import * as sfx from './audio';
 import { track } from './analytics';
 import { openStore } from './mraid';
-import { JarBonus } from './bonus';
+import { PlinkoSim, BOARD, BINS, dividers, Ball } from './plinkoSim';
 
 type State = 'waiting' | 'play' | 'win' | 'end';
+type Phase = 'plinko' | 'transition' | 'pusher';
 
 /** A coin that is no longer on the table: falling into the tray, bursting out, or raining from the sky. */
 interface Particle {
@@ -49,12 +50,31 @@ export class Game {
   private particles: Particle[] = [];
   private pile: Sprite[] = [];
   private buckets: number[] = [];
-  private tex: Record<'coin' | 'big' | 'gem' | 'star' | 'sand', Texture> = {} as any;
+  private tex: Record<'coin' | 'big' | 'gem' | 'star' | 'face' | 'fish' | 'chest', Texture> = {} as any;
   // win sequence
   private fountainUntil = 0;
   private banner: Text | null = null;
   private rays: Graphics | null = null;
-  private bonus: JarBonus | null = null;
+  // peg-board mini game (Peg Board variant)
+  private phase: Phase = 'pusher';
+  private plinko: PlinkoSim | null = null;
+  private tableGroup = new Container();
+  private plinkoLayer = new Container();
+  private boardG = new Graphics();
+  private pegG = new Graphics();
+  private binLabels = new Container();
+  private ballSprites = new Map<number, Sprite>();
+  private board2 = { x: 0, y: 0, s: 1 };
+  private drops = 0;
+  // world decoration (sea)
+  private decorLayer = new Container();
+  private decor = new Graphics();
+  private fish: Sprite[] = [];
+  private chest: Sprite | null = null;
+  // mute button
+  private topUi = new Container();
+  private muteBtn = new Container();
+  private muteG = new Graphics();
   // cannon mechanic
   private cannon = new Container();
   private barrel = new Graphics();
@@ -85,18 +105,27 @@ export class Game {
     this.board.world.onFall = d => this.onFall(d);
     this.makeTextures();
     this.coins.sortableChildren = true;
-    this.cam.addChild(this.cabinet, this.bulbs, this.tableG, this.coins, this.fx, this.trayFront, this.aimG, this.cannon);
-    this.root.addChild(this.bg, this.bokeh, this.cam, this.rainLayer, this.hud, this.flash, this.end);
+    this.tableGroup.addChild(this.tableG, this.coins, this.fx, this.trayFront);
+    this.plinkoLayer.addChild(this.boardG, this.binLabels, this.pegG);
+    this.cam.addChild(this.cabinet, this.bulbs, this.tableGroup, this.plinkoLayer, this.aimG, this.cannon);
+    this.decorLayer.addChild(this.decor);
+    this.root.addChild(this.bg, this.decorLayer, this.bokeh, this.cam, this.rainLayer, this.hud, this.flash, this.end, this.topUi);
     app.stage.addChild(this.root);
     // Full-screen effect layers must not swallow taps meant for the jars or the CTA button below/above them.
     this.flash.eventMode = 'none';
     this.rainLayer.eventMode = 'none';
     this.hand.eventMode = 'none';
+    sfx.setWorld(cfg.world);
     this.buildBokeh();
     this.buildTower();
     this.buildHud();
+    this.buildMute();
+    if (cfg.world === 'sea') this.buildSea();
+    if (cfg.game === 'plinko') this.setupPlinko();
     this.layout();
-    window.addEventListener('resize', () => this.layout());
+    // Re-layout after the renderer has resized (rotation, window resize, the gallery's rotate button).
+    app.renderer.on('resize', () => this.layout());
+    window.addEventListener('resize', () => requestAnimationFrame(() => this.layout()));
     app.stage.eventMode = 'static';
     app.stage.hitArea = app.screen;
     if (cfg.mechanic === 'cannon') {
@@ -107,7 +136,10 @@ export class Game {
       app.stage.on('pointerup', release);
       app.stage.on('pointerupoutside', release);
     } else {
-      app.stage.on('pointerdown', e => { this.firstInput(); this.onTap(e.global.x); });
+      app.stage.on('pointerdown', e => {
+        this.firstInput();
+        if (this.phase === 'plinko') this.dropPlinko(e.global.x); else if (this.phase === 'pusher') this.onTap(e.global.x);
+      });
     }
     app.ticker.add(t => this.update(Math.min(t.deltaMS / 1000, 0.05)));
   }
@@ -172,7 +204,30 @@ export class Game {
     this.tex.big = r.generateTexture({ target: this.coinGraphic(64), resolution: 2 });
     this.tex.gem = r.generateTexture({ target: this.gemGraphic(44), resolution: 2 });
     this.tex.star = r.generateTexture({ target: this.starGraphic(), resolution: 2 });
-    this.tex.sand = r.generateTexture({ target: new Graphics().circle(6, 6, 6).fill(0xffffff), resolution: 2 });
+    // coin seen face-on (peg board), fish and treasure chest (sea world)
+    const c = this.cfg.theme;
+    const face = new Graphics();
+    face.circle(40, 40, 40).fill(c.coinDark);
+    face.circle(40, 37, 37).fill(c.coin);
+    face.circle(40, 37, 27).stroke({ width: 4, color: c.coinDark, alpha: 0.5 });
+    face.ellipse(28, 24, 12, 7).fill({ color: c.coinLight, alpha: 0.8 });
+    const st: number[] = [];
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? 7 : 16; st.push(40 + Math.cos(a) * rr, 37 + Math.sin(a) * rr); }
+    face.poly(st).fill({ color: c.coinDark, alpha: 0.6 });
+    this.tex.face = r.generateTexture({ target: face, resolution: 2 });
+    const fish = new Graphics();
+    fish.ellipse(40, 20, 34, 16).fill(0xffffff);
+    fish.poly([70, 20, 92, 4, 92, 36]).fill(0xffffff);
+    fish.circle(20, 16, 3).fill(0x000000);
+    this.tex.fish = r.generateTexture({ target: fish, resolution: 2 });
+    const chest = new Graphics();
+    chest.roundRect(0, 30, 120, 60, 8).fill(0x6b3d17).stroke({ width: 5, color: 0x2b1405 });
+    chest.roundRect(0, 0, 120, 40, 18).fill(0x8a5a2b).stroke({ width: 5, color: 0x2b1405 });
+    chest.rect(52, 26, 16, 22).fill(c.coin).stroke({ width: 3, color: 0x2b1405 });
+    chest.rect(14, 0, 10, 90).fill({ color: c.coin, alpha: 0.9 });
+    chest.rect(96, 0, 10, 90).fill({ color: c.coin, alpha: 0.9 });
+    chest.ellipse(60, 30, 50, 8).fill({ color: c.coinLight, alpha: 0.9 });
+    this.tex.chest = r.generateTexture({ target: chest, resolution: 2 });
   }
 
   // =====================================================================
@@ -214,6 +269,13 @@ export class Game {
     this.drawCabinet();
     this.layoutHud();
     this.layoutBokeh();
+    if (this.plinko) this.layoutPlinko();
+    const btnR = u * 4.2;
+    this.muteBtn.position.set(this.sign.x + this.sign.w / 2 - u * 4 - btnR, this.sign.y + this.sign.h / 2);
+    this.muteBtn.scale.set(btnR / 40);
+    // keep win banners centred after a rotation
+    if (this.banner) this.banner.position.set(w / 2, h * 0.45);
+    if (this.rays) this.rays.position.set(w / 2, h * 0.45);
     if (this.state === 'end') this.buildEnd();
   }
 
@@ -233,6 +295,13 @@ export class Game {
       const t = i / (bands - 1);
       g.rect(0, (h * i) / bands, w, h / bands + 1).fill(lerpColor(c.bg2, c.bg, Math.min(1, t * 1.4)));
     }
+    if (this.cfg.world === 'sea') {
+      // sandy sea floor
+      g.ellipse(w / 2, h * 1.02, w * 0.9, h * 0.16).fill(0x8a6a3a);
+      g.ellipse(w * 0.2, h * 1.0, w * 0.5, h * 0.1).fill(0x9c7a44);
+      g.ellipse(w * 0.85, h * 1.01, w * 0.45, h * 0.09).fill(0x7a5c30);
+      return;
+    }
     // spotlight cone from above onto the machine
     g.poly([w / 2 - w * 0.12, 0, w / 2 + w * 0.12, 0, w / 2 + w * 0.6, h, w / 2 - w * 0.6, h]).fill({ color: c.coinLight, alpha: 0.05 });
     g.poly([w / 2 - w * 0.06, 0, w / 2 + w * 0.06, 0, w / 2 + w * 0.35, h, w / 2 - w * 0.35, h]).fill({ color: c.coinLight, alpha: 0.05 });
@@ -247,7 +316,7 @@ export class Game {
     for (let i = 0; i < 26; i++) {
       const g = new Graphics();
       const col = cols[i % cols.length];
-      if (this.cfg.ambience === 'bubbles') {
+      if (this.cfg.world === 'sea') {
         g.circle(0, 0, 12).fill({ color: 0xffffff, alpha: 0.06 }).stroke({ width: 2, color: 0xffffff, alpha: 0.5 });
         g.circle(-4, -4, 3).fill({ color: 0xffffff, alpha: 0.7 });
       } else {
@@ -275,16 +344,32 @@ export class Game {
     const leftX = Math.min(this.sx(-W / 2, 0), this.tray.left) - colW - u * 1.5;
     const rightX = Math.max(this.sx(W / 2, 0), this.tray.right) + u * 1.5;
     const colTop = s.y + s.h * 0.6, colBot = this.tray.floor + u * 3;
+    const sea = this.cfg.world === 'sea';
     for (const x of [leftX, rightX]) {
-      g.roundRect(x, colTop, colW, colBot - colTop, u * 1.5).fill(c.bg2);
-      g.roundRect(x + colW * 0.3, colTop, colW * 0.4, colBot - colTop, u).fill({ color: c.coin, alpha: 0.85 });
+      if (sea) {
+        // wooden mast posts wrapped in rope
+        g.roundRect(x, colTop, colW, colBot - colTop, u * 1.5).fill(0x4a2a10);
+        g.rect(x + colW * 0.15, colTop, colW * 0.12, colBot - colTop).fill({ color: 0x000000, alpha: 0.25 });
+        for (let y = colTop + u * 6; y < colBot - u * 4; y += u * 14) for (let k = 0; k < 4; k++) g.rect(x - u * 0.4, y + k * u * 1.1, colW + u * 0.8, u * 0.7).fill(0xd9b98a);
+      } else {
+        g.roundRect(x, colTop, colW, colBot - colTop, u * 1.5).fill(c.bg2);
+        g.roundRect(x + colW * 0.3, colTop, colW * 0.4, colBot - colTop, u).fill({ color: c.coin, alpha: 0.85 });
+      }
     }
     // back panel behind the table
     g.poly([this.sx(-W / 2, 0) - u * 2, this.sy(0) - u * 3, this.sx(W / 2, 0) + u * 2, this.sy(0) - u * 3, this.tray.right, this.tray.floor, this.tray.left, this.tray.floor]).fill({ color: 0x000000, alpha: 0.35 });
     // sign (marquee)
-    g.roundRect(s.x - s.w / 2 - u, s.y - u, s.w + u * 2, s.h + u * 2, u * 4).fill(c.coinDark);
-    g.roundRect(s.x - s.w / 2, s.y, s.w, s.h, u * 3.5).fill(c.bg2);
-    g.roundRect(s.x - s.w / 2 + u * 3, s.y + u * 3, s.w - u * 6, s.h - u * 6, u * 2).fill({ color: 0x000000, alpha: 0.45 });
+    if (sea) {
+      // a weathered wooden plank sign with rope trim
+      g.roundRect(s.x - s.w / 2 - u, s.y - u, s.w + u * 2, s.h + u * 2, u * 2).fill(0xd9b98a);
+      g.roundRect(s.x - s.w / 2, s.y, s.w, s.h, u * 1.5).fill(0x6b3d17);
+      for (let k = 1; k < 4; k++) g.rect(s.x - s.w / 2, s.y + (s.h * k) / 4, s.w, u * 0.4).fill({ color: 0x000000, alpha: 0.3 });
+      g.roundRect(s.x - s.w / 2 + u * 3, s.y + u * 3, s.w - u * 6, s.h - u * 6, u * 2).fill({ color: 0x000000, alpha: 0.35 });
+    } else {
+      g.roundRect(s.x - s.w / 2 - u, s.y - u, s.w + u * 2, s.h + u * 2, u * 4).fill(c.coinDark);
+      g.roundRect(s.x - s.w / 2, s.y, s.w, s.h, u * 3.5).fill(c.bg2);
+      g.roundRect(s.x - s.w / 2 + u * 3, s.y + u * 3, s.w - u * 6, s.h - u * 6, u * 2).fill({ color: 0x000000, alpha: 0.45 });
+    }
     // tray: back wall and floor
     const t = this.tray;
     g.roundRect(t.left, t.top - u, t.right - t.left, t.floor - t.top + u * 3, u * 2).fill(0x12030a);
@@ -300,8 +385,15 @@ export class Game {
     this.bulbs.removeChildren().forEach(b => b.destroy());
     const addBulb = (x: number, y: number) => {
       const b = new Graphics();
-      b.circle(0, 0, u * 1.6).fill({ color: c.coinLight, alpha: 0.25 });
-      b.circle(0, 0, u * 0.9).fill(0xffffff);
+      if (sea) {
+        // pearls instead of light bulbs
+        b.circle(0, 0, u * 1.5).fill({ color: 0xbff6ff, alpha: 0.2 });
+        b.circle(0, 0, u * 0.9).fill(0xf2fbff);
+        b.circle(-u * 0.3, -u * 0.3, u * 0.3).fill(0xffffff);
+      } else {
+        b.circle(0, 0, u * 1.6).fill({ color: c.coinLight, alpha: 0.25 });
+        b.circle(0, 0, u * 0.9).fill(0xffffff);
+      }
       b.position.set(x, y);
       this.bulbs.addChild(b);
     };
@@ -336,6 +428,12 @@ export class Game {
 
     const yLand = this.board.world.pusher.front + 0.75;
     const tx = Math.max(-4.3, Math.min(4.3, (px - this.cx) / (this.k * this.scaleAt(yLand))));
+    this.dropCoinAt(tx, true);
+  }
+
+  /** Drop one coin onto the table at table-x `tx`. `assist` nudges the tower so the payoff arrives in a few taps. */
+  private dropCoinAt(tx: number, assist: boolean) {
+    const yLand = this.board.world.pusher.front + 0.75;
     const s = new Sprite(this.tex.coin);
     s.anchor.set(0.5, 0.45);
     const target = this.coinSize(0.55, yLand);
@@ -352,7 +450,7 @@ export class Game {
         const world = this.board.world;
         // Assist so the big moment arrives within a few taps, and the front row spills a little every tap.
         const tw = this.board.tower;
-        if (!tw.fallen) tw.vy += (7 / Math.max(3, this.cfg.tapsToCollapse)) * 0.75;
+        if (!tw.fallen && assist) tw.vy += (7 / Math.max(3, this.cfg.tapsToCollapse)) * 0.75;
         for (const c of world.discs) if (!c.fallen && c.kind === 'coin' && c.y > TABLE.L - 1.3 && Math.random() < 0.45) c.vy += 1.5 + Math.random() * 2;
         sfx.drop();
         gsap.fromTo(s.scale, { x: target * 1.3, y: target * 0.6 }, { x: target, y: target, duration: 0.35, ease: 'elastic.out(1.2, 0.4)' });
@@ -370,12 +468,12 @@ export class Game {
     const dt = rawDt * this.timeScale;
     this.clock += rawDt;
     const world = this.board.world;
-    if ((this.state === 'play' || this.state === 'win') && !this.frozen) {
+    if ((this.state === 'play' || this.state === 'win') && !this.frozen && this.phase === 'pusher') {
       this.acc += dt;
       while (this.acc >= STEP) { world.step(STEP); this.acc -= STEP; }
     }
     if (this.state === 'play') {
-      if (this.clock - this.lastTap > 3 && !this.hand.visible) this.showHand(true);
+      if (this.clock - this.lastTap > 3 && !this.hand.visible && this.phase !== 'transition') this.showHand(true);
       if (this.clock > AD_TIMEOUT) this.showEnd();
     }
     this.drawTable();
@@ -384,7 +482,8 @@ export class Game {
     this.updateParticles(dt);
     this.updateLights();
     if (this.clock < this.fountainUntil) this.emitFountain(rawDt);
-    if (this.bonus) this.bonus.update(rawDt);
+    if (this.phase === 'plinko' || this.phase === 'transition') this.updatePlinko(rawDt);
+    if (this.cfg.world === 'sea') this.updateSea();
     if (this.cfg.mechanic === 'cannon') this.updateCannon();
     if (this.clock > this.nextGlint && this.sprites.size) {
       this.nextGlint = this.clock + 0.18;
@@ -409,12 +508,14 @@ export class Game {
     const party = this.state === 'win';
     const speed = party ? 16 : this.state === 'end' ? 4 : 7;
     const tick = Math.floor(this.clock * speed);
-    this.bulbs.children.forEach((b, i) => {
+    if (this.cfg.world === 'sea' && !party) {
+      this.bulbs.children.forEach((b, i) => { b.alpha = 0.6 + 0.4 * Math.sin(this.clock * 2 + i * 0.7); });
+    } else this.bulbs.children.forEach((b, i) => {
       b.alpha = party ? ((i + tick) % 2 ? 1 : 0.25) : ((i + tick) % 4 === 0 ? 1 : 0.35);
     });
     this.bokeh.children.forEach((b, i) => {
       b.alpha = 0.55 + 0.45 * Math.sin(this.clock * (0.6 + (i % 5) * 0.2) + i);
-      const bubbles = this.cfg.ambience === 'bubbles';
+      const bubbles = this.cfg.world === 'sea';
       b.y -= this.u * (bubbles ? 6 : 0.6) * (0.3 + (i % 3) * 0.2) * (1 / 60);
       if (bubbles) b.x += Math.sin(this.clock * 2 + i) * this.u * 0.05;
       if (b.y < -this.u * 10) b.y = this.h + this.u * 10;
@@ -432,7 +533,13 @@ export class Game {
     g.poly([this.sx(W / 2, 0), this.sy(0), this.sx(W / 2, 0) + pad, this.sy(0), this.sx(W / 2, L) + pad * 1.3, this.sy(L), this.sx(W / 2, L), this.sy(L)]).fill(c.coinDark);
     // play field with depth bands
     g.poly(corners(0, L)).fill(c.table);
-    for (let i = 1; i < 8; i++) g.poly(corners(L * i / 8, L * i / 8 + 0.05)).fill({ color: 0x000000, alpha: 0.1 });
+    if (this.cfg.world === 'sea') {
+      // deck planks running toward the player
+      for (let i = 1; i < 8; i++) { const x = -W / 2 + (W * i) / 8; g.poly([this.sx(x, 0), this.sy(0), this.sx(x + 0.06, 0), this.sy(0), this.sx(x + 0.06, L), this.sy(L), this.sx(x, L), this.sy(L)]).fill({ color: 0x000000, alpha: 0.3 }); }
+      for (let i = 0; i < 6; i++) { const x = -W / 2 + 0.4 + i * 1.7, y = 1 + (i * 2.3) % L; g.circle(this.sx(x, y), this.sy(y), u * 0.35).fill({ color: 0x000000, alpha: 0.35 }); }
+    } else {
+      for (let i = 1; i < 8; i++) g.poly(corners(L * i / 8, L * i / 8 + 0.05)).fill({ color: 0x000000, alpha: 0.1 });
+    }
     g.poly(corners(L - 2.5, L)).fill({ color: c.coin, alpha: 0.06 });
     // pusher: top face, stripes, and a lit front face
     g.poly(corners(0, pf)).fill(c.pusher);
@@ -478,6 +585,13 @@ export class Game {
       s.anchor.set(0.5, 0.45);
       this.tower.addChild(s);
       this.towerCoins.push(s);
+    }
+    if (this.cfg.world === 'sea') {
+      // Sunken-ship world: a treasure chest sits on top of the stack.
+      this.chest = new Sprite(this.tex.chest);
+      this.chest.anchor.set(0.5, 0.75);
+      this.tower.addChild(this.chest);
+      this.towerCoins.push(this.chest);
     }
     this.coins.addChild(this.tower);
   }
@@ -654,15 +768,10 @@ export class Game {
     for (const c of this.board.world.discs) if (!c.fallen && c.y > TABLE.L - 7) c.vy += 7 + Math.random() * 12 * (c.y / TABLE.L);
     this.burst(this.tower.x, this.tower.y, 90);
     this.fountainUntil = this.clock + 3;
-    if (this.cfg.bonus === 'jars') {
-      gsap.delayedCall(0.7, () => this.showTier(0));
-      gsap.delayedCall(2.3, () => this.startBonus());
-    } else {
-      gsap.delayedCall(0.7, () => this.showTier(0));
-      gsap.delayedCall(1.9, () => this.showTier(1));
-      gsap.delayedCall(3.1, () => this.showTier(2));
-      gsap.delayedCall(6.4, () => this.showEnd());
-    }
+    gsap.delayedCall(0.7, () => this.showTier(0));
+    gsap.delayedCall(1.9, () => this.showTier(1));
+    gsap.delayedCall(3.1, () => this.showTier(2));
+    gsap.delayedCall(6.4, () => this.showEnd());
   }
 
   /** Coins thrown up and out from a point; they land in the tray. */
@@ -766,21 +875,6 @@ export class Game {
     }
   }
 
-  // ---------- "Peg Board" variant: pick a jar ----------
-  private startBonus() {
-    if (this.banner) { const old = this.banner; this.banner = null; gsap.to(old, { alpha: 0, duration: 0.2, onComplete: () => kill(old) }); }
-    if (this.rays) gsap.to(this.rays, { alpha: 0.3, duration: 0.3 });
-    this.bonus = new JarBonus({ w: this.w, h: this.h, u: this.u, cfg: this.cfg, sand: this.tex.sand, style: (a, b, c) => this.style(a, b, c) }, mult => {
-      const b = this.bonus!;
-      gsap.to(b, { alpha: 0, duration: 0.3, onComplete: () => { kill(b); this.bonus = null; } });
-      if (this.rays) gsap.to(this.rays, { alpha: 1, duration: 0.3 });
-      this.fountainUntil = this.clock + 2.5;
-      this.showTier(2, TIER_WIN[0] * (mult - 1) + TIER_WIN[2]);
-      gsap.delayedCall(3.4, () => this.showEnd());
-    });
-    this.hud.addChild(this.bonus);
-  }
-
   // ---------- "Coin Cannon" variant: coin cannon ----------
   private buildCannon() {
     const c = this.cfg.theme;
@@ -872,6 +966,248 @@ export class Game {
   }
 
   // =====================================================================
+  // Sea world decoration: light shafts, swaying seaweed, fish
+  // =====================================================================
+  private buildSea() {
+    for (let i = 0; i < 5; i++) {
+      const f = new Sprite(this.tex.fish);
+      f.anchor.set(0.5);
+      f.tint = [0xffb347, 0x37e0ff, 0xff7a59, 0xfff4c2, 0x9be7ff][i];
+      f.alpha = 0.55;
+      (f as any).speed = 0.4 + (i % 3) * 0.25;
+      (f as any).dir = i % 2 ? 1 : -1;
+      this.decorLayer.addChild(f);
+      this.fish.push(f);
+    }
+  }
+
+  private updateSea() {
+    const g = this.decor, w = this.w, h = this.h, u = this.u, t = this.clock;
+    g.clear();
+    // light shafts from the surface
+    for (let i = 0; i < 6; i++) {
+      const x = w * (0.1 + i * 0.17) + Math.sin(t * 0.4 + i) * u * 6;
+      const sw = u * (6 + (i % 3) * 4);
+      g.poly([x - sw * 0.3, 0, x + sw * 0.3, 0, x + sw * 1.6 + u * 20, h, x - sw * 0.2 + u * 20, h]).fill({ color: 0xbff6ff, alpha: 0.05 + 0.03 * Math.sin(t + i) });
+    }
+    // seaweed on both sides
+    for (let i = 0; i < 8; i++) {
+      const left = i < 4;
+      const bx = left ? u * (3 + i * 6) : w - u * (3 + (i - 4) * 6);
+      const len = h * (0.22 + (i % 3) * 0.08);
+      const seg = 8;
+      const pts: number[] = [];
+      for (let k = 0; k <= seg; k++) {
+        const f = k / seg;
+        const sway = Math.sin(t * 1.4 + i + f * 3) * u * 3 * f;
+        pts.push(bx + sway, h - f * len);
+      }
+      for (let k = 0; k < seg; k++) {
+        const wdt = u * 1.6 * (1 - k / seg) + u * 0.4;
+        g.moveTo(pts[k * 2], pts[k * 2 + 1]).lineTo(pts[k * 2 + 2], pts[k * 2 + 3]).stroke({ width: wdt, color: i % 2 ? 0x1f7a4d : 0x2a9d5c, cap: 'round' });
+      }
+    }
+    // fish swim across behind the machine
+    this.fish.forEach((f, i) => {
+      const sp = (f as any).speed as number, dir = (f as any).dir as number;
+      f.scale.set((u / 12) * (0.6 + (i % 3) * 0.25) * -dir, (u / 12) * (0.6 + (i % 3) * 0.25));
+      f.x += dir * sp * u * 6 * (1 / 60);
+      f.y = h * (0.15 + i * 0.16) + Math.sin(t * 2 + i) * u;
+      if (dir > 0 && f.x > w + u * 10) f.x = -u * 10;
+      if (dir < 0 && f.x < -u * 10) f.x = w + u * 10;
+    });
+  }
+
+  // =====================================================================
+  // Mute button (top UI, stays above the end card)
+  // =====================================================================
+  private buildMute() {
+    this.muteBtn.addChild(this.muteG);
+    this.muteBtn.eventMode = 'static';
+    this.muteBtn.cursor = 'pointer';
+    this.muteBtn.hitArea = new Rectangle(-50, -50, 100, 100);
+    this.muteBtn.on('pointerdown', e => {
+      e.stopPropagation();
+      sfx.unlockAudio();
+      sfx.setMuted(!sfx.isMuted());
+      this.drawMute();
+      gsap.fromTo(this.muteBtn.scale, { x: this.muteBtn.scale.x * 0.8, y: this.muteBtn.scale.y * 0.8 }, { x: this.muteBtn.scale.x, y: this.muteBtn.scale.y, duration: 0.25, ease: 'back.out(3)' });
+    });
+    this.topUi.addChild(this.muteBtn);
+    this.drawMute();
+  }
+
+  private drawMute() {
+    const g = this.muteG, c = this.cfg.theme, m = sfx.isMuted();
+    g.clear();
+    g.circle(0, 0, 40).fill({ color: 0x000000, alpha: 0.55 }).stroke({ width: 4, color: c.coin });
+    g.poly([-20, -9, -8, -9, 6, -22, 6, 22, -8, 9, -20, 9]).fill(0xffffff);
+    if (m) {
+      g.moveTo(13, -10).lineTo(29, 10).stroke({ width: 5, color: c.hot, cap: 'round' });
+      g.moveTo(29, -10).lineTo(13, 10).stroke({ width: 5, color: c.hot, cap: 'round' });
+    } else {
+      g.arc(6, 0, 14, -0.8, 0.8).stroke({ width: 4, color: 0xffffff, cap: 'round' });
+      g.arc(6, 0, 24, -0.8, 0.8).stroke({ width: 4, color: 0xffffff, cap: 'round' });
+    }
+  }
+
+  // =====================================================================
+  // "Peg Board" variant: a side-view peg board that pays off on the pusher
+  // =====================================================================
+  private setupPlinko() {
+    this.phase = 'plinko';
+    this.plinko = new PlinkoSim();
+    this.tableGroup.visible = false;
+    this.plinko.onPeg = (p, _b, row) => {
+      sfx.ping(row);
+      if (Math.random() < 0.4) this.glint(this.board2.x + p.x * this.board2.s, this.board2.y + p.y * this.board2.s, this.u * 1.6);
+    };
+    this.plinko.onBin = (bin, b) => this.plinkoBin(bin, b);
+  }
+
+  private bx(x: number) { return this.board2.x + x * this.board2.s; }
+  private by(y: number) { return this.board2.y + y * this.board2.s; }
+
+  private layoutPlinko() {
+    const u = this.u, c = this.cfg.theme;
+    const top = this.sign.y + this.sign.h + u * 3;
+    const bottom = this.tray.floor + u * 2;
+    const width = this.tray.right - this.tray.left;
+    const s = Math.min(width / 10.8, (bottom - top) / 14.8);
+    this.board2 = { x: this.w / 2, y: top + ((bottom - top) - 14 * s) / 2, s };
+    const g = this.boardG;
+    g.clear();
+    const x0 = this.bx(-5.4), y0 = this.by(-0.4), bw = 10.8 * s, bh = 14.8 * s;
+    g.roundRect(x0 - u, y0 - u, bw + u * 2, bh + u * 2, u * 3).fill(c.coinDark);
+    g.roundRect(x0, y0, bw, bh, u * 2.5).fill(c.bg2);
+    g.roundRect(x0 + u, y0 + u, bw - u * 2, bh - u * 2, u * 2).fill({ color: 0x000000, alpha: 0.35 });
+    // drop zone glow at the top
+    g.roundRect(this.bx(-5), this.by(0.2), 10 * s, 0.9 * s, s * 0.4).fill({ color: c.accent, alpha: 0.15 });
+    // bins
+    const bw2 = BOARD.W / BINS.length;
+    BINS.forEach((v, i) => {
+      const x = -BOARD.W / 2 + i * bw2;
+      const jack = v === 0;
+      g.rect(this.bx(x), this.by(BOARD.binTop), bw2 * s, (BOARD.H - BOARD.binTop) * s).fill({ color: jack ? c.hot : c.accent, alpha: jack ? 0.55 : 0.18 });
+    });
+    for (const d of dividers()) g.rect(this.bx(d) - s * 0.06, this.by(BOARD.binTop), s * 0.12, (BOARD.H - BOARD.binTop) * s).fill(c.coin);
+    g.rect(this.bx(-5), this.by(BOARD.H), 10 * s, s * 0.15).fill(c.coin);
+    this.binLabels.removeChildren().forEach(o => o.destroy());
+    BINS.forEach((v, i) => {
+      const x = -BOARD.W / 2 + (i + 0.5) * bw2;
+      const t = new Text({ text: v === 0 ? 'JACK\nPOT' : `x${v}`, style: { ...this.style(s * (v === 0 ? 0.42 : 0.55), v === 0 ? c.coin : 0xffffff), lineHeight: s * 0.45 } });
+      t.anchor.set(0.5);
+      t.position.set(this.bx(x), this.by((BOARD.binTop + BOARD.H) / 2));
+      this.binLabels.addChild(t);
+    });
+    for (const [id, sp] of this.ballSprites) {
+      const b = this.plinko!.balls.find(o => o.id === id);
+      if (b) sp.scale.set((2 * b.r * s) / this.tex.face.width);
+    }
+  }
+
+  private dropPlinko(px: number) {
+    if (this.state !== 'play' || !this.plinko) return;
+    if (this.clock - this.lastDrop < 0.2) return;
+    this.lastDrop = this.clock;
+    this.taps++; this.drops++;
+    this.lastTap = this.clock;
+    if (this.taps === 1) track('first_tap'); else track('tap', { n: this.taps });
+    this.showHand(false);
+    gsap.to(this.hook, { alpha: 0, duration: 0.3 });
+    // From the third drop on, coins are guided toward the jackpot, so every player reaches the payoff.
+    const steer = this.drops >= 3 ? 1 : this.drops === 2 ? 0.35 : 0;
+    const b = this.plinko.drop((px - this.board2.x) / this.board2.s, steer);
+    const sp = new Sprite(this.tex.face);
+    sp.anchor.set(0.5);
+    sp.scale.set((2 * b.r * this.board2.s) / this.tex.face.width);
+    this.plinkoLayer.addChild(sp);
+    this.ballSprites.set(b.id, sp);
+    sfx.whoosh();
+  }
+
+  private updatePlinko(dt: number) {
+    const sim = this.plinko;
+    if (!sim) return;
+    if (this.phase === 'plinko') for (let i = 0; i < 3; i++) sim.step(dt / 3);
+    for (const b of sim.balls) {
+      const sp = this.ballSprites.get(b.id);
+      if (!sp) continue;
+      sp.position.set(this.bx(b.x), this.by(b.y));
+      if (!b.done) sp.rotation += b.vx * dt * 0.8;
+    }
+    const g = this.pegG, c = this.cfg.theme, s = this.board2.s;
+    g.clear();
+    for (const p of sim.pegs) {
+      if (p.lit > 0) g.circle(this.bx(p.x), this.by(p.y), s * (0.3 + p.lit * 0.25)).fill({ color: c.accent, alpha: 0.5 * p.lit });
+      g.circle(this.bx(p.x), this.by(p.y), s * 0.15).fill(p.lit > 0.3 ? 0xffffff : c.coinLight);
+      g.circle(this.bx(p.x), this.by(p.y) + s * 0.04, s * 0.15).stroke({ width: s * 0.04, color: c.coinDark, alpha: 0.6 });
+    }
+    // pulse on the jackpot bin
+    const jx = this.bx(-1), jy = this.by(BOARD.binTop);
+    g.rect(jx, jy, 2 * s, (BOARD.H - BOARD.binTop) * s).fill({ color: c.coin, alpha: 0.12 + 0.12 * Math.sin(this.clock * 6) });
+  }
+
+  private plinkoBin(bin: number, b: Ball) {
+    const v = BINS[bin];
+    const sp = this.ballSprites.get(b.id);
+    track('peg_bin', { bin });
+    if (sp) gsap.fromTo(sp.scale, { y: sp.scale.y * 0.6 }, { y: sp.scale.y, duration: 0.3, ease: 'back.out(3)' });
+    if (this.phase !== 'plinko') return;
+    const x = this.bx(b.x), y = this.by(b.y);
+    if (v === 0) { this.jackpot(); return; }
+    const amount = v * 10;
+    gsap.to(this.win, { value: this.win.value + amount, duration: 0.3 });
+    track('coin_win', { amount });
+    sfx.smallWin(); sfx.clink(0.6);
+    this.popText(`x${v}  +${amount}`, x, y - this.u * 6, this.cfg.theme.coinLight, 5);
+    this.sparkles(x, y, 5);
+    gsap.fromTo(this.winText.scale, { x: 1.25, y: 1.25 }, { x: 1, y: 1, duration: 0.3, ease: 'back.out(3)' });
+  }
+
+  /** Jackpot: the camera tilts from the front-on peg board down onto the pusher table, where the payoff happens. */
+  private jackpot() {
+    if (this.phase !== 'plinko') return;
+    this.phase = 'transition';
+    track('jackpot');
+    this.showHand(false);
+    sfx.stinger(0); sfx.crash(0.3);
+    this.colorFlash(this.cfg.theme.coin, 0.35);
+    this.shakeAmt = this.u * 3;
+    const jt = new Text({ text: 'JACKPOT!', style: this.style(Math.min(this.u * 16, this.w / 6), this.cfg.theme.coin, this.cfg.theme.coinDark) });
+    jt.anchor.set(0.5);
+    jt.position.set(this.w / 2, this.h * 0.42);
+    jt.scale.set(0);
+    this.hud.addChild(jt);
+    gsap.to(jt.scale, { x: 1, y: 1, duration: 0.6, ease: 'elastic.out(1, 0.45)' });
+    gsap.to(jt, { alpha: 0, duration: 0.3, delay: 1.4, onComplete: () => kill(jt) });
+    gsap.to(this.win, { value: this.win.value + 1000, duration: 0.8 });
+    // camera tilt: the board folds away from the top, the table unfolds from its back edge
+    const pb = this.by(BOARD.H);
+    this.plinkoLayer.pivot.set(this.w / 2, pb);
+    this.plinkoLayer.position.set(this.w / 2, pb);
+    gsap.to(this.plinkoLayer.scale, { y: 0.04, duration: 0.5, delay: 1.0, ease: 'power2.in' });
+    gsap.to(this.plinkoLayer, { alpha: 0, duration: 0.2, delay: 1.35 });
+    gsap.delayedCall(1.3, () => {
+      sfx.whoosh();
+      const tg = this.tableGroup;
+      tg.visible = true;
+      tg.pivot.set(this.w / 2, this.sy(0));
+      tg.position.set(this.w / 2, this.sy(0));
+      tg.scale.y = 0.04;
+      gsap.to(tg.scale, { y: 1, duration: 0.7, ease: 'back.out(1.3)', onComplete: () => {
+        tg.pivot.set(0, 0); tg.position.set(0, 0);
+        this.plinkoLayer.visible = false;
+        this.phase = 'pusher';
+        // three jackpot coins rain onto the tower and knock it over the edge
+        const tx = this.board.tower.x;
+        [0, 0.18, 0.36].forEach((d, i) => gsap.delayedCall(d, () => this.dropCoinAt(tx + (i - 1) * 1.2, false)));
+        gsap.delayedCall(0.5, () => { if (!this.board.tower.fallen) this.board.tower.vy += 5; });
+      } });
+    });
+  }
+
+  // =====================================================================
   // HUD
   // =====================================================================
   private style(size: number, fill: number, stroke = 0x2a0710): TextStyleOptions {
@@ -927,6 +1263,7 @@ export class Game {
   }
 
   private placeHand() {
+    if (this.phase === 'plinko') { this.hand.position.set(this.board2.x, this.board2.y + 1.4 * this.board2.s); return; }
     const y = this.board.world.pusher.front + 1.2;
     this.hand.position.set(this.sx(this.board.tower.x, y), this.sy(y));
   }

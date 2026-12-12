@@ -1,6 +1,6 @@
 // Records what the player does, with a timestamp from the moment the ad started.
 // Real networks collect these server-side; here they are kept in memory and shown in the debug panel (press D).
-export type AdEvent = 'ad_start' | 'first_tap' | 'tap' | 'coin_win' | 'tower_fall' | 'endcard_shown' | 'cta_click' | 'bonus_pick';
+export type AdEvent = 'ad_start' | 'first_tap' | 'tap' | 'coin_win' | 'tower_fall' | 'endcard_shown' | 'cta_click' | 'jackpot' | 'peg_bin';
 
 export interface LoggedEvent { name: AdEvent; t: number; data?: Record<string, number | string> }
 

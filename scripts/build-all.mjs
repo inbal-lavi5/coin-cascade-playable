@@ -5,9 +5,9 @@ import { copyFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 
 const variants = [
   ['base', 'Base ad', 'Tap to drop coins until the tower falls.'],
-  ['environment', 'Sunken Ship', 'Same game, sunken-treasure world.'],
+  ['environment', 'Sunken Ship', 'Same game, a sunken ship under the sea.'],
   ['mechanic', 'Coin Cannon', 'Aim a coin cannon instead of tapping.'],
-  ['minigame', 'Peg Board', 'Pour golden sand into a jar to pick a multiplier.'],
+  ['minigame', 'Peg Board', 'A side-view peg board: hit the jackpot, then the camera tilts onto the pusher.'],
 ];
 
 mkdirSync('dist/ads', { recursive: true });

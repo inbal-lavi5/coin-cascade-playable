@@ -12,7 +12,7 @@ export function unlockAudio() {
     if (!AC) return;
     ctx = new AC();
     master = ctx.createGain();
-    master.gain.value = 0.7;
+    master.gain.value = muted ? 0 : 0.7;
     const comp = ctx.createDynamicsCompressor();
     master.connect(comp).connect(ctx.destination);
     // Reverb: an impulse response made of decaying noise (no audio files needed).
@@ -85,6 +85,23 @@ export function drop() {
   const t = ctx.currentTime;
   tone(180, t, 0.12, 'triangle', 0.25, 0.5);
   clink(0.8);
+  if (world === 'sea') bloop();
+}
+
+/** Bubble "bloop" for the underwater world. */
+export function bloop() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  tone(320 + Math.random() * 120, t, 0.14, 'sine', 0.22, 2.6, undefined, 0.3);
+}
+
+/** A peg being hit on the peg board: notes climb a pentatonic scale as the coin falls. */
+export function ping(row: number) {
+  if (!ctx) return;
+  const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98, 1760];
+  const f = scale[Math.max(0, Math.min(scale.length - 1, row))];
+  tone(f, ctx.currentTime, 0.18, 'triangle', 0.09, 1, undefined, 0.25);
+  tone(f * 2, ctx.currentTime, 0.08, 'sine', 0.04);
 }
 
 /** Small win when a single coin falls off the edge. */
@@ -223,6 +240,7 @@ export function stinger(tier: number) {
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.07, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
     o.connect(lp); o2.connect(lp); lp.connect(g); g.connect(master);
+    if (world === 'sea') { o.type = 'triangle'; o2.type = 'triangle'; }
     const w = ctx.createGain(); w.gain.value = 0.6; g.connect(w).connect(verb);
     o.start(t); o2.start(t); o.stop(t + 1.5); o2.stop(t + 1.5);
   }
@@ -258,16 +276,40 @@ export function pour(): () => void {
 // Background music: a small step sequencer (kick, hats, bass, plucked arpeggio)
 // ---------------------------------------------------------------------------
 let musicTimer = 0;
+let world: 'casino' | 'sea' = 'casino';
+let muted = false;
+
+export function setWorld(w: 'casino' | 'sea') { world = w; }
+
+/** Mute button: silences everything (music and effects) without stopping the game. */
+export function setMuted(m: boolean) {
+  muted = m;
+  if (ctx) master.gain.setTargetAtTime(m ? 0 : 0.7, ctx.currentTime, 0.03);
+}
+export function isMuted() { return muted; }
+
+/** Underwater music: soft pads, a marimba-like pattern and a shaker, no hard kick. */
+function scheduleSea(s16: number, chord: number[], t: number) {
+  if (s16 === 0) chord.forEach(f => tone(f / 2, t, 2.2, 'sine', party ? 0.07 : 0.05, 1, musicBus, 0.5));
+  if (s16 % 4 === 0) tone(70, t, 0.3, 'sine', party ? 0.35 : 0.2, 0.6, musicBus);
+  if (s16 % 2 === 1) noise(t, 0.05, party ? 0.1 : 0.06, 6000, 4000, 'bandpass', musicBus);
+  const pattern = [0, 2, 1, 2, 0, 1, 2, 1];
+  if (s16 % 2 === 0) tone(chord[pattern[s16 / 2]] * 2, t, 0.35, 'triangle', party ? 0.09 : 0.06, 1, musicBus, 0.35);
+}
 let nextNote = 0;
 let step = 0;
 let party = false;
-const BPM = 118;
-// C - Am - F - G, one chord per bar
-const CHORDS = [[261.63, 329.63, 392], [220, 261.63, 329.63], [174.61, 220, 261.63], [196, 246.94, 293.66]];
+const BPM = { casino: 118, sea: 92 };
+// casino: C - Am - F - G (bright). sea: Am - F - C - Em (dreamy).
+const CHORDS = {
+  casino: [[261.63, 329.63, 392], [220, 261.63, 329.63], [174.61, 220, 261.63], [196, 246.94, 293.66]],
+  sea: [[220, 261.63, 329.63], [174.61, 220, 261.63], [261.63, 329.63, 392], [164.81, 196, 246.94]],
+};
 
 function scheduleStep(i: number, t: number) {
   const bar = Math.floor(i / 16) % 4, s16 = i % 16;
-  const chord = CHORDS[bar];
+  const chord = CHORDS[world][bar];
+  if (world === 'sea') { scheduleSea(s16, chord, t); return; }
   // kick on every beat
   if (s16 % 4 === 0) tone(120, t, 0.22, 'sine', party ? 0.55 : 0.4, 0.35, musicBus);
   // clap on 2 and 4 when partying
@@ -288,7 +330,7 @@ export function startMusic() {
   nextNote = ctx.currentTime + 0.05;
   musicTimer = window.setInterval(() => {
     if (!ctx || ctx.state !== 'running') return;
-    const spb = 60 / BPM / 4;
+    const spb = 60 / BPM[world] / 4;
     while (nextNote < ctx.currentTime + 0.12) { scheduleStep(step++, nextNote); nextNote += spb; }
   }, 25);
 }

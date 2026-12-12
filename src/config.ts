@@ -6,9 +6,9 @@ export interface AdConfig {
     bg: number; bg2: number; table: number; tableEdge: number; pusher: number; pusherDark: number;
     coin: number; coinLight: number; coinDark: number; accent: number; text: number; gem: number; hot: number;
   };
-  ambience: 'lights' | 'bubbles';        // background particles
+  world: 'casino' | 'sea';               // the whole look and sound of the place
   mechanic: 'tap' | 'cannon';            // how the player puts coins on the table
-  bonus: 'none' | 'jars';                // optional mini game after the collapse
+  game: 'pusher' | 'plinko';             // plinko = a different mini game, seen from the side, that pays off on the pusher
   copy: { hook: string; bigWin: string[]; cta: string; title: string; subtitle: string };
   tapsToCollapse: number;                // design target for how quickly the tower falls
   store: { ios: string; android: string };
@@ -23,9 +23,9 @@ export const baseConfig: AdConfig = {
   name: 'base',
   label: 'Base',
   theme: casino,
-  ambience: 'lights',
+  world: 'casino',
   mechanic: 'tap',
-  bonus: 'none',
+  game: 'pusher',
   copy: { hook: 'TAP TO DROP COINS!', bigWin: ['BIG WIN!', 'MEGA WIN!', 'EPIC WIN!'], cta: 'PLAY NOW', title: 'COIN CASCADE', subtitle: 'Push your luck!' },
   tapsToCollapse: 6,
   store: { ios: 'https://apps.apple.com/', android: 'https://play.google.com/store' },
@@ -34,16 +34,16 @@ export const baseConfig: AdConfig = {
 export const variants: Record<string, AdConfig> = {
   base: baseConfig,
 
-  // 1) Sunken Ship: same game and rules, a sunken-treasure world under the sea.
+  // 1) Sunken Ship: same game and rules, a whole new world: a sunken ship under the sea.
   environment: {
     ...baseConfig,
     name: 'environment',
     label: 'Sunken Ship',
     theme: {
-      bg: 0x03161d, bg2: 0x0a3a47, table: 0x7a4a24, tableEdge: 0xffd166, pusher: 0x5b3418, pusherDark: 0x7a2a12,
-      coin: 0xffd166, coinLight: 0xfff4c2, coinDark: 0xa86b14, accent: 0xff7a59, text: 0xffffff, gem: 0x37e0ff, hot: 0xff7a59,
+      bg: 0x021018, bg2: 0x0b5566, table: 0x8a5a2b, tableEdge: 0xe8c07a, pusher: 0x5b3418, pusherDark: 0x0d6b7a,
+      coin: 0xffd166, coinLight: 0xfff4c2, coinDark: 0xa86b14, accent: 0x37e0ff, text: 0xffffff, gem: 0x37e0ff, hot: 0xff7a59,
     },
-    ambience: 'bubbles',
+    world: 'sea',
     copy: { ...baseConfig.copy, hook: 'TAP TO DROP TREASURE!', subtitle: 'Dive for treasure!' },
   },
 
@@ -57,12 +57,14 @@ export const variants: Record<string, AdConfig> = {
     tapsToCollapse: 4,
   },
 
-  // 3) Peg Board: after the collapse, pour golden sand into a jar to pick a multiplier.
+  // 3) Peg Board: a different game seen from a different angle. A side-view peg board:
+  //    drop coins, bounce through the pegs, hit the JACKPOT bin. The camera then tilts down onto the pusher for the payoff.
   minigame: {
     ...baseConfig,
     name: 'minigame',
     label: 'Peg Board',
-    bonus: 'jars',
+    game: 'plinko',
+    copy: { ...baseConfig.copy, hook: 'TAP TO DROP!\nHIT THE JACKPOT!' },
   },
 };
 
