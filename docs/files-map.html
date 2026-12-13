@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>מפת הקבצים של הפרסומת</title>
+<meta name="claude:search" content="A dark visual guide in Hebrew to every file in a playable ad project: an architecture diagram showing how the files connect, cards explaining what each file does and why it exists, a record of the cleanup and steps to publish on itch.io. Similar to a codebase map or architecture overview.">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1a0510;--bg2:#2a0816;--card:#36101f;--ink:#fbeee6;--mute:#d6b6b8;--gold:#ffc83d;--mint:#3df5c4;--pink:#ff2e7e;--sea:#37e0ff;--line:#5a1c2c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Rubik,Arial,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:0 18px}
+h1{font-size:clamp(32px,5.5vw,50px);line-height:1.05;color:var(--gold);margin:0 0 10px}
+h2{font-size:clamp(24px,3.6vw,34px);line-height:1.1;color:var(--gold);margin:0 0 12px}
+h3{margin:0;font-size:18px}
+p{margin:.3em 0 .8em;max-width:70ch}
+.en{direction:ltr;unicode-bidi:isolate;font-family:ui-monospace,Consolas,monospace;font-size:14px;color:var(--mint)}
+.blk{display:block;text-align:left;margin:4px 0}
+header{padding:36px 0 10px}
+.lead{color:var(--mute);font-size:18px}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 0}
+nav a{color:var(--ink);background:var(--card);padding:8px 14px;border-radius:99px;text-decoration:none;font-size:15px;border:1px solid var(--line)}
+nav a:focus-visible{outline:2px solid var(--mint)}
+section{padding:44px 0;border-top:1px solid var(--line)}
+section:nth-of-type(even){background:var(--bg2)}
+svg.map{width:100%;height:auto;display:block;background:#12030a;border-radius:16px;border:1px solid var(--line)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:14px;color:var(--mute)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-inline-end:6px;vertical-align:-1px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.card{background:var(--card);border-radius:14px;padding:14px 16px;border-inline-start:5px solid var(--gold)}
+.card .top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px}
+.card .what{margin:0 0 6px}
+.card .why{color:var(--mute);font-size:15px;margin:0}
+.bar{height:8px;background:#0006;border-radius:99px;margin-top:10px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px}
+.lines{font-size:13px;color:var(--mute);margin-top:4px}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.flow span{background:var(--card);border-radius:10px;padding:8px 12px;font-size:15px}
+.flow b{color:var(--gold)}
+.clean{display:grid;gap:10px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) 120px;gap:14px;align-items:center;background:var(--card);border-radius:12px;padding:12px 16px}
+@media(max-width:700px){.row{grid-template-columns:minmax(0,1fr)}}
+.tag{display:inline-block;padding:3px 10px;border-radius:99px;font-weight:700;font-size:14px;text-align:center;color:#1a0510}
+.del{background:var(--pink)}.mv{background:var(--sea)}.split{background:var(--gold)}.keep{background:var(--mint)}
+.wait{background:#00000040;border:2px dashed var(--gold);border-radius:14px;padding:12px 16px;margin-bottom:14px}
+ol.steps{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;gap:10px}
+ol.steps li{counter-increment:s;background:var(--card);border-radius:12px;padding:12px 16px 12px 16px;display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;align-items:start}
+ol.steps li::before{content:counter(s);display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--gold);color:#1a0510;font-weight:800}
+.note{font-size:14px;color:var(--mute)}
+footer{padding:26px 0 40px;color:var(--mute);font-size:14px}
+a{color:var(--sea)}
+</style>
+</head>
+<body>
+<header class="wrap">
+<h1>מפת הקבצים של הפרסומת</h1>
+<p class="lead">כל קובץ בפרויקט: מה הוא עושה, למה הוא קיים, ואיך הוא מתחבר לשאר. בסוף: מה נוקה, והשלבים להעלאה לאיץ'.</p>
+<nav class="scroll"><a href="#map">התרשים</a><a href="#src">קוד הפרסומת</a><a href="#tools">כלים ובדיקות</a><a href="#setup">הגדרות</a><a href="#docs">מסמכים</a><a href="#cleanup">הניקוי</a><a href="#itch">העלאה לאיץ'</a></nav>
+</header>
+
+<section id="map"><div class="wrap">
+<h2>איך הכול מתחבר</h2>
+<p>החצים מראים "מי משתמש במי". הקובץ הראשי בוחר גרסה ומפעיל את המשחק. המשחק מחזיק את המצב ואת הלולאה, ונעזר בתיקיות לפי תפקיד: ציור, מצבי משחק, ממשק, וחוקים.</p>
+<svg class="map" viewBox="0 0 1000 640" role="img" aria-label="תרשים של הקבצים והקשרים ביניהם">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#d6b6b8"/></marker></defs>
+<g font-family="ui-monospace,Consolas,monospace" font-size="15" fill="#fbeee6" text-anchor="middle" direction="ltr">
+<g stroke="#d6b6b8" stroke-width="2" fill="none" marker-end="url(#ar)">
+<path d="M430 66 H262"/><path d="M570 66 H738"/><path d="M500 92 V128"/>
+<path d="M470 182 L145 248"/><path d="M490 182 L385 248"/><path d="M510 182 L585 248"/><path d="M530 182 L845 248"/>
+<path d="M500 182 V438"/>
+<path d="M300 520 H372"/>
+
+</g>
+<rect x="430" y="40" width="140" height="52" rx="12" fill="#ffc83d"/><text x="500" y="72" fill="#1a0510" font-weight="700">main.ts</text>
+<rect x="122" y="40" width="140" height="52" rx="12" fill="#37e0ff"/><text x="192" y="72" fill="#1a0510">config.ts</text>
+<rect x="738" y="40" width="140" height="52" rx="12" fill="#37e0ff"/><text x="808" y="72" fill="#1a0510">mraid.ts</text>
+<rect x="410" y="130" width="180" height="52" rx="12" fill="#ff2e7e"/><text x="500" y="162" fill="#1a0510" font-weight="700">game.ts</text>
+<rect x="30" y="250" width="230" height="150" rx="14" fill="#2a0a18" stroke="#ff2e7e" stroke-width="2.5"/><text x="145.0" y="278" fill="#ff2e7e" font-weight="700" font-size="17">view/</text><text x="145.0" y="306" font-size="14">world.ts</text><text x="145.0" y="330" font-size="14">fx.ts</text><text x="145.0" y="354" font-size="14">winMoment.ts</text><text x="145.0" y="378" font-size="14">textures.ts · util.ts</text><rect x="290" y="250" width="190" height="110" rx="14" fill="#2a0a18" stroke="#ff2e7e" stroke-width="2.5"/><text x="385.0" y="278" fill="#ff2e7e" font-weight="700" font-size="17">modes/</text><text x="385.0" y="306" font-size="14">cannon.ts</text><text x="385.0" y="330" font-size="14">plinko.ts</text><rect x="510" y="250" width="150" height="86" rx="14" fill="#2a0a18" stroke="#ff2e7e" stroke-width="2.5"/><text x="585.0" y="278" fill="#ff2e7e" font-weight="700" font-size="17">ui/</text><text x="585.0" y="306" font-size="14">hud.ts</text><rect x="690" y="250" width="290" height="110" rx="14" fill="#2a0a18" stroke="#b88cff" stroke-width="2.5"/><text x="835.0" y="278" fill="#b88cff" font-weight="700" font-size="17">שירותים</text><text x="835.0" y="306" font-size="14">audio.ts</text><text x="835.0" y="330" font-size="14">analytics.ts · debug.ts</text><rect x="375" y="440" width="250" height="130" rx="14" fill="#2a0a18" stroke="#3df5c4" stroke-width="2.5"/><text x="500.0" y="468" fill="#3df5c4" font-weight="700" font-size="17">sim/</text><text x="500.0" y="496" font-size="14">physics.ts</text><text x="500.0" y="520" font-size="14">scenario.ts</text><text x="500.0" y="544" font-size="14">plinkoSim.ts</text><rect x="160" y="494" width="140" height="52" rx="12" fill="#5a1c2c" stroke="#3df5c4"/><text x="230" y="526">tests/</text>
+<rect x="40" y="576" width="160" height="48" rx="12" fill="#5a1c2c" stroke="#ffc83d"/><text x="120" y="606">scripts/</text>
+<rect x="690" y="440" width="150" height="52" rx="12" fill="#37e0ff"/><text x="765" y="472" fill="#1a0510">constants.ts</text>
+</g>
+<g font-family="Rubik,Arial" font-size="15" fill="#d6b6b8" text-anchor="middle">
+<text x="500" y="24">נקודת ההתחלה</text>
+<text x="192" y="114">מה משתנה בין הגרסאות</text>
+<text x="808" y="114">הקשר לרשת הפרסום</text>
+<text x="720" y="162">המצב, הלולאה והערימה</text>
+<text x="145" y="422">מה שמצויר על המסך</text>
+<text x="385" y="382">מה שכל גרסה מוסיפה</text>
+<text x="585" y="358">שלט, רמז, סיום</text>
+<text x="835" y="382">צלילים ומדידה</text>
+<text x="500" y="592">החוקים: בלי ציור, אפשר לבדוק לבד</text>
+<text x="765" y="516">מספרי הכיוון</text>
+<text x="300" y="606">בונים את ארבע הפרסומות</text>
+</g>
+</svg>
+<div class="legend"><span><i style="background:#ffc83d"></i>כניסה</span><span><i style="background:#37e0ff"></i>הגדרות וחיבור לרשת</span><span><i style="background:#ff2e7e"></i>המשחק עצמו</span><span><i style="background:#3df5c4"></i>חוקים ופיזיקה</span><span><i style="background:#b88cff"></i>שירותים: סאונד ומדידה</span></div>
+
+<h3 style="margin-top:26px">מה קורה כשהפרסומת נפתחת</h3>
+<div class="flow" style="margin-top:10px">
+<span><b>main.ts</b> מתחיל</span>›<span>בוחר גרסה מתוך <b>config.ts</b></span>›<span>מחכה שהפרסומת תוצג, דרך <b>mraid.ts</b></span>›<span><b>game.ts</b> מצייר ומאזין ללחיצות</span>›<span>כל לחיצה נרשמת ב־<b>analytics.ts</b></span>›<span>המטבעות זזים לפי <b>sim/physics.ts</b></span>›<span>הציור והאפקטים מגיעים מ־<b>view/</b></span>
+</div>
+</div></section>
+
+<section id="src"><div class="wrap">
+<h2>קוד הפרסומת</h2>
+<p>התיקייה <span class="en">src/</span> היא כל מה שנכנס לקובץ הפרסומת הסופי. הפס בכל כרטיס מראה את גודל הקובץ, בשורות קוד.</p>
+<div class="grid" id="srcCards"></div>
+</div></section>
+
+<section id="tools"><div class="wrap">
+<h2>כלים ובדיקות</h2>
+<p>הקבצים האלה לא נכנסים לפרסומת. הם עוזרים לבנות אותה ולוודא שהיא עובדת.</p>
+<div class="grid" id="toolCards"></div>
+</div></section>
+
+<section id="setup"><div class="wrap">
+<h2>קבצי הגדרות</h2>
+<p>קבצים קטנים שכל פרויקט כזה צריך. רובם נכתבים פעם אחת ולא נוגעים בהם.</p>
+<div class="grid" id="setupCards"></div>
+</div></section>
+
+<section id="docs"><div class="wrap">
+<h2>מסמכים</h2>
+<div class="grid" id="docCards"></div>
+</div></section>
+
+<section id="cleanup"><div class="wrap">
+<h2>הניקוי שבוצע</h2>
+<div class="wait"><b>בוצע ב־13 בדצמבר, אחרי האישור שלך.</b> המשחק עצמו לא השתנה: ארבע הפרסומות נבדקו אוטומטית לפני ואחרי.</div>
+<div class="clean" id="cleanRows"></div>
+<p class="note" style="margin-top:12px">קובץ המשחק ירד מ־1357 שורות ל־397, ושאר הקוד מחולק לקבצים של 26 עד 233 שורות. הפרסומת עצמה לא השתנתה.</p>
+</div></section>
+
+<section id="itch"><div class="wrap">
+<h2>העלאה לאיץ'</h2>
+<p>איץ' הוא אתר חינמי למשחקים. אפשר להעלות אליו את דף ההשוואה עם ארבע הפרסומות, וכל מי שתשלחי לו קישור יוכל לשחק בדפדפן. לפי ההוראות באתר שלהם, צריך קובץ זיפ שבתוכו קובץ ראשי בשם הזה:</p>
+<span class="en blk">index.html</span>
+<ol class="steps" id="itchSteps"></ol>
+<p class="note" style="margin-top:12px">מקור: <a href="https://itch.io/docs/creators/html5">itch.io, Uploading HTML5 games</a>. נבדק ב־13 בדצמבר 2026.</p>
+</div></section>
+
+<footer class="wrap">הפרויקט: <span class="en">C:\Users\User\Projects\coin-cascade-playable</span></footer>
+
+<script>
+{
+const col={entry:'#ffc83d',cfg:'#37e0ff',game:'#ff2e7e',rules:'#3df5c4',svc:'#b88cff',tool:'#ffc83d',doc:'#37e0ff'};
+const src=[
+{f:'src/main.ts',c:'entry',n:18,w:'נקודת ההתחלה. יוצר את הקנבס, טוען את הגופן, בוחר גרסה ומפעיל את המשחק.',y:'כל פרויקט צריך קובץ אחד שמחבר הכול. הוא קצר בכוונה.'},
+{f:'src/config.ts',c:'cfg',n:75,w:'ההגדרות של ארבע הגרסאות: צבעים, עולם (קזינו או ים), מכניקה (לחיצה או תותח), סוג משחק, טקסטים וקישורים לחנות.',y:'כל גרסה משנה רק דבר אחד, וכל השינוי יושב כאן. כך מוסיפים גרסה חדשה בלי לגעת בקוד המשחק.'},
+{f:'src/constants.ts',c:'cfg',n:7,w:'מספרי הכיוון: כמה קטן הצד הרחוק של השולחן, כמה זמן עד מסך הסיום, כמה שווה כל זכייה.',y:'כדי לשנות תחושה במקום אחד, בלי לחפש מספרים בתוך הקוד.'},
+{f:'src/mraid.ts',c:'cfg',n:21,w:'החיבור לרשת הפרסום: מתחיל רק כשהפרסומת מוצגת, עוצר כשהיא מוסתרת, ופותח את החנות מכפתור ההורדה.',y:'אלה הכללים של רשתות הפרסום. בלי זה הפרסומת לא תעבור אישור.'},
+{f:'src/game.ts',c:'game',n:397,w:'מנהל המשחק: מחזיק את כל השכבות ואת המצב (מחכה, משחק, זכייה, סיום), מריץ את הלולאה בכל פריים, מחשב את הפרספקטיבה, מפיל מטבע בכל לחיצה, ומנהל את הערימה.',y:'הלב של הפרסומת. אחרי הפיצול הוא רק מתזמר, ואת העבודה עושים הקבצים שבתיקיות.'},
+{f:'src/view/world.ts',c:'game',n:233,w:'העולם סביב המכונה: הרקע, האורות או הבועות, המכונה והשלט, השולחן, והים עם האצות והדגים.',y:'זה מה שהגרסה של "שינוי סביבה" מחליפה, אז הוא יושב במקום אחד.'},
+{f:'src/view/fx.ts',c:'game',n:144,w:'אפקטים קצרים: מטבעות שנופלים למגש, מספרים שקופצים, ניצוצות, גל הדף, הבזק, וגשם מטבעות.',y:'אותם אפקטים משמשים את כל הגרסאות, אז הם ספרייה משותפת.'},
+{f:'src/view/winMoment.ts',c:'game',n:101,w:'הרגע הגדול: הקפאה וזום, הערימה מתרסקת, ושלושת שלבי הזכייה.',y:'זה הרגע שהפרסומת בנויה סביבו, ולכן הוא מקבל קובץ משלו.'},
+{f:'src/view/textures.ts',c:'game',n:74,w:'כל התמונות בפרסומת, מצוירות בקוד: מטבע, אבן חן, כוכב, מטבע מלפנים, דג, תיבת אוצר.',y:'אין קבצי תמונה, אז הפרסומת קטנה, והצבעים מתחלפים לפי הגרסה.'},
+{f:'src/view/util.ts',c:'game',n:26,w:'עזרים קטנים: סגנון הטקסט, ערבוב צבעים, ומחיקה בטוחה של אובייקט.',y:'כמה קבצים צריכים אותם, אז הם לא חוזרים פעמיים.'},
+{f:'src/modes/cannon.ts',c:'game',n:98,w:'גרסת "שינוי מכניקה": גוררים כדי לכוון תותח מטבעות, ומשחררים כדי לירות.',y:'כל מכניקה בקובץ משלה, כך שקל להוסיף מכניקה חדשה.'},
+{f:'src/modes/plinko.ts',c:'game',n:164,w:'גרסת "מיני־משחק": לוח היתדות במבט מהצד, והמעבר של המצלמה אל המכונה בזכייה בקופה.',y:'מיני־משחק שלם, עם ציור, לחיצות וניקוד, מופרד משאר המשחק.'},
+{f:'src/ui/hud.ts',c:'game',n:157,w:'מה שמעל המשחק: הטקסט בשלט, הרמז והיד, כפתור ההשתקה, ומסך הסיום עם כפתור ההורדה.',y:'הממשק נפרד מהמשחק, כך שאפשר לשנות טקסט או כפתור בלי לגעת בפיזיקה.'},
+{f:'src/sim/physics.ts',c:'rules',n:101,w:'פיזיקה פשוטה של מטבעות על שולחן: החלקה, התנגשויות, המגש הדוחף, הקירות, והקצה שממנו נופלים.',y:'כתבנו פיזיקה משלנו במקום ספרייה, כדי שהקובץ יישאר קטן ושיהיה קל לכוון את התחושה.'},
+{f:'src/sim/scenario.ts',c:'rules',n:35,w:'סידור הפתיחה של השולחן: איפה כל מטבע, איפה אבני החן, ואיפה הערימה.',y:'הסידור קבוע (לא אקראי), כדי שהשנייה הראשונה של הפרסומת תיראה תמיד אותו דבר.'},
+{f:'src/sim/plinkoSim.ts',c:'rules',n:95,w:'הפיזיקה של לוח היתדות במיני־משחק: יתדות, נפילה, קפיצות, ותאים בתחתית.',y:'מופרד מהציור כדי שאפשר יהיה לבדוק אותו אוטומטית, למשל שכל מטבע נוחת בתא.'},
+{f:'src/audio.ts',c:'svc',n:319,w:'כל הצלילים והמוזיקה, נוצרים בקוד ולא מקבצים: נקישות מטבעות, בום, מצילה, אקורדים, ומוזיקת רקע לכל עולם.',y:'בלי קבצי סאונד הפרסומת קלה יותר, וזה גם מכבד את מתג ההשתקה באייפון, כמו שהרשתות דורשות.'},
+{f:'src/analytics.ts',c:'svc',n:21,w:'רושם אירועים עם זמן: התחלה, לחיצה ראשונה, זכיות, קריסה, מסך סיום, לחיצה על הכפתור.',y:'כך יודעים איפה שחקנים נוטשים.'},
+{f:'src/debug.ts',c:'svc',n:13,w:'חלונית שמציגה את האירועים בזמן אמת, בלחיצה על המקש D.',y:'כדי לראות את המדידה בעיניים, בלי כלים חיצוניים.'}
+];
+const tools=[
+{f:'scripts/build-all.mjs',c:'tool',n:56,w:'בונה את ארבע הפרסומות, כל אחת כקובץ אחד, בודק שכל אחת מתחת לחמישה מגה, ויוצר את דף ההשוואה.',y:'זה "הכלי שכל הצוות משתמש בו": פקודה אחת במקום ארבע בניות ידניות.'},
+{f:'tests/physics.test.ts',c:'rules',n:38,w:'בדיקות אוטומטיות לפיזיקה: מטבעות נשארים על השולחן, לא חופפים, ונופלים מהקצה.',y:'אם שינוי עתידי ישבור את הפיזיקה, הבדיקה תתפוס את זה מיד.'},
+{f:'tests/plinko.test.ts',c:'rules',n:37,w:'בדיקות ללוח היתדות: כל מטבע נוחת, והכוונה לקופה עובדת. האקראיות בבדיקה קבועה, אז התוצאה זהה בכל הרצה.',y:'מבטיח שכל שחקן מגיע לרגע הגדול, כמו שפרסומת צריכה.'},
+{f:'tests/tower.test.ts',c:'rules',n:33,w:'מדמה שחקן שלוחץ, ובודק שהערימה נופלת אחרי ארבע עד שמונה לחיצות.',y:'החליף את כלי הכיוון הישן. אם מישהו ישנה את הקצב בטעות, הבדיקה תיכשל.'}
+];
+const setup=[
+{f:'index.html',c:'entry',n:16,w:'דף הבסיס שהבנייה הופכת לקובץ הפרסומת.',y:'הכלי שבונה את הפרויקט מתחיל ממנו.'},
+{f:'package.json',c:'cfg',n:22,w:'רשימת הספריות (ציור, אנימציה, גופן) והפקודות כמו בנייה ובדיקות.',y:'כך כל מחשב יודע מה להתקין ואיך להריץ.'},
+{f:'package-lock.json',c:'cfg',n:0,w:'הגרסאות המדויקות של כל ספרייה.',y:'כדי שהפרויקט ייבנה בדיוק אותו דבר בכל מחשב. נוצר אוטומטית, לא עורכים אותו.'},
+{f:'tsconfig.json',c:'cfg',n:13,w:'הגדרות לבודק השגיאות של השפה.',y:'תופס טעויות לפני שהן מגיעות לפרסומת.'},
+{f:'vite.config.ts',c:'cfg',n:8,w:'הגדרות הבנייה: לארוז הכול לקובץ אחד.',y:'רשתות הפרסום דורשות קובץ אחד עם כל התמונות והקוד בפנים.'},
+{f:'.gitignore',c:'cfg',n:3,w:'אומר לגיט אילו תיקיות לא לשמור: ספריות, תוצרי בנייה, ותיקיית ההעברות.',y:'כדי שההיסטוריה תכיל רק את מה שכתבנו.'}
+];
+const docs=[
+{f:'README.md',c:'doc',n:55,w:'הסבר קצר באנגלית: מה הפרויקט, איך מריצים, ומפת קוד.',y:'הדבר הראשון שרואים בגיטהאב.'},
+{f:'docs/PROCESS.md',c:'doc',n:157,w:'יומן התהליך: כל שלב, ההערות שלך שהזיזו את הכיוון, ותמונות לפני ואחרי.',y:'מראה איך את עובדת עם משוב.'},
+{f:'docs/ad-research.md',c:'doc',n:78,w:'מה עובד בפרסומות משחקיות, עם ציטוטים ומה שינינו בעקבות כל ממצא.',y:'מראה שההחלטות מבוססות, לא ניחוש.'},
+{f:'docs/screenshots/',c:'doc',n:0,w:'83 צילומי מסך: תיקייה לכל גרסה ותיקיית השוואות.',y:'התמונות שהיומן מציג. נשארו כולן, לפי ההחלטה שלך.'},
+{f:'docs/files-map.html',c:'doc',n:0,w:'הדף הזה, שמור גם בתוך הפרויקט.',y:'כדי שמי שפותח את הפרויקט יבין את המבנה בלי לשאול.'}
+];
+const max=400;
+const card=o=>`<div class="card" style="border-color:${col[o.c]}"><div class="top"><span class="en">${o.f}</span></div><p class="what">${o.w}</p><p class="why">למה הוא קיים: ${o.y}</p>${o.n?`<div class="bar"><i style="width:${Math.min(100,Math.max(2,o.n/max*100))}%;background:${col[o.c]}"></i></div><div class="lines">${o.n} שורות</div>`:''}</div>`;
+document.getElementById('srcCards').innerHTML=src.map(card).join('');
+document.getElementById('toolCards').innerHTML=tools.map(card).join('');
+document.getElementById('setupCards').innerHTML=setup.map(card).join('');
+document.getElementById('docCards').innerHTML=docs.map(card).join('');
+const clean=[
+{t:'split',l:'פוצל',f:'src/game.ts',d:'חולק לפי תפקיד: view/ לציור ולאפקטים, modes/ לתותח וללוח היתדות, ui/ לממשק, ו־sim/ לחוקים. נשארו בו רק המצב, הלולאה והערימה.'},
+{t:'del',l:'נמחק',f:'scripts/size.mjs',d:'בדיקת הגודל כבר קיימת בכלי שבונה את כל הגרסאות.'},
+{t:'mv',l:'הפך לבדיקה',f:'scripts/tune.ts',d:'הוחלף בבדיקה אוטומטית: הערימה נופלת אחרי ארבע עד שמונה לחיצות. היום היא נופלת אחרי שש.'},
+{t:'del',l:'נמחק',f:'שני צלילים שלא בשימוש',d:'הפנפרה הישנה וצליל שפיכת החול מהצנצנות.'},
+{t:'keep',l:'נשאר',f:'docs/screenshots/',d:'לפי ההחלטה שלך, כל התמונות נשארו.'},
+{t:'del',l:'במחשב שלך',f:'_setup/',d:'קבצי ההעברה הישנים. נמחקים רק אם תאשרי הרשאת מחיקה בתיקייה.'},
+{t:'keep',l:'תוקן',f:'tests/plinko.test.ts',d:'הבדיקה נכשלה מדי פעם בגלל האקראיות של הלוח. עכשיו האקראיות בבדיקה קבועה.'}
+];
+document.getElementById('cleanRows').innerHTML=clean.map(r=>`<div class="row"><span class="en">${r.f}</span><span>${r.d}</span><span class="tag ${r.t}">${r.l}</span></div>`).join('');
+const steps=[
+'לבנות את ארבע הפרסומות עם הפקודה <span class="en">npm run build:all</span>. נוצרת תיקייה עם דף ההשוואה וארבעה קבצי פרסומת. (אני יכול להכין לך את הזיפ מוכן.)',
+'לכווץ לזיפ את <b>התוכן</b> של התיקייה <span class="en">dist/ads</span>, כך שהקובץ <span class="en">index.html</span> יהיה בשורש הזיפ ולא בתוך תיקייה. איץ\' מקבל רק זיפ.',
+'להיכנס לאיץ\', ללחוץ על יצירת פרויקט חדש, ולבחור בסוג הפרויקט את האפשרות של משחק שרץ בדפדפן:<span class="en blk">Kind of project: HTML</span>',
+'להעלות את הזיפ ולסמן שהקובץ רץ בדפדפן:<span class="en blk">This file will be played in the browser</span>',
+'באפשרויות התצוגה: לבחור הטמעה בדף בגודל 960 על 720, להפעיל כפתור מסך מלא, ולסמן שמתאים לנייד:<span class="en blk">Embed in page · 960 × 720 · Fullscreen button · Mobile friendly</span>',
+'לכתוב תיאור קצר, להוסיף שלוש או ארבע תמונות מהיומן, ולשמור. כדאי להתחיל במצב טיוטה או עם קישור סודי, ולבדוק בטלפון לפני שמפרסמים:<span class="en blk">Visibility: Draft / Restricted → Public</span>',
+'להוסיף את הקישור לקורות החיים ולמכתב המקדים, יחד עם הקישור לגיטהאב.'
+];
+document.getElementById('itchSteps').innerHTML=steps.map(s=>`<li><div>${s}</div></li>`).join('');
+}
+</script>
+</body></html>

@@ -18,8 +18,8 @@ A playable-ad showcase: an original coin pusher mini game, built to the real ad-
 ```
 npm install
 npm run dev        # local dev server (add ?variant=mechanic etc.)
-npm test           # physics tests
-npm run build      # builds dist/index.html and checks the 5 MB limit
+npm test           # physics, peg board and tower pacing tests
+npm run build      # builds one variant to dist/index.html
 npm run build:all  # builds every variant to dist/ads/*.html plus a gallery page (dist/ads/index.html)
 ```
 
@@ -27,16 +27,26 @@ npm run build:all  # builds every variant to dist/ads/*.html plus a gallery page
 
 | File | What it does |
 |---|---|
-| `src/physics.ts` | Small top-down disc physics: coins, the moving pusher, side walls, the front edge |
-| `src/scenario.ts` | The starting board (seeded, so the first frame is always the same) |
-| `src/game.ts` | Rendering (PixiJS), fake perspective, tap-to-drop, tower, big win, end card |
+| `src/main.ts` | Entry: picks the variant, starts PixiJS and the game |
+| `src/config.ts` | Everything a variant changes: colours, world, mechanic, mini game, copy, store links |
+| `src/constants.ts` | Tuning numbers (perspective, physics step, timeout, win amounts) |
+| `src/game.ts` | The Game: scene layers, state, frame loop, fake perspective, tap-to-drop, the tower |
+| `src/view/world.ts` | Background, bokeh or bubbles, cabinet and sign, table, sea decoration |
+| `src/view/fx.ts` | Falling coins into the tray, pop-up numbers, sparkles, shockwave, flash, coin rain |
+| `src/view/winMoment.ts` | The big moment: anticipation, topple, BIG / MEGA / EPIC tiers |
+| `src/view/textures.ts` | Every picture, drawn in code and baked into textures |
+| `src/view/util.ts` | Text style, colour blend, safe destroy |
+| `src/modes/cannon.ts` | "Coin Cannon" variant: aim and fire a coin cannon |
+| `src/modes/plinko.ts` | "Peg Board" variant: side-view peg board and the camera tilt |
+| `src/ui/hud.ts` | Sign text, hint and hand, mute button, end card and store button |
+| `src/sim/physics.ts` | Small top-down disc physics: coins, pusher, walls, the front edge |
+| `src/sim/scenario.ts` | The starting board (seeded, so the first frame is always the same) |
+| `src/sim/plinkoSim.ts` | Side-view peg board simulation |
 | `src/audio.ts` | Synthesized sound effects, music sequencer, reverb |
-| `src/plinkoSim.ts` | Side-view peg board simulation (Peg Board variant) |
-| `scripts/build-all.mjs` | Builds all variants and the gallery |
-| `src/config.ts` | Everything a variant changes: colours, copy, tuning, store links |
 | `src/mraid.ts` | Ad container hooks (ready, viewable, open store) |
 | `src/analytics.ts`, `src/debug.ts` | Event log and debug panel |
-| `scripts/tune.ts` | Simulates a player tapping, to tune how many taps the tower takes |
+| `scripts/build-all.mjs` | Builds all variants, checks each is under 5 MB, writes the gallery |
+| `tests/` | Physics, peg board, and tower pacing (falls in 4 to 8 taps) |
 
 Stack: TypeScript, PixiJS 8, GSAP, Vite with vite-plugin-singlefile, Vitest. All free.
 

@@ -1,5 +1,9 @@
-import { describe, it, expect } from 'vitest';
-import { PlinkoSim, BINS, binAt } from '../src/plinkoSim';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { PlinkoSim, BINS, binAt } from '../src/sim/plinkoSim';
+import { rng } from '../src/sim/scenario';
+
+// The board adds a little random chaos on each peg hit. Seed it so the tests give the same result every run.
+afterEach(() => vi.restoreAllMocks());
 
 describe('plinko', () => {
   it('every dropped ball lands in a bin', () => {
@@ -14,6 +18,7 @@ describe('plinko', () => {
   });
 
   it('a fully guided ball reaches the jackpot bin', () => {
+    vi.spyOn(Math, 'random').mockImplementation(rng(7));
     let hits = 0;
     for (let k = 0; k < 20; k++) {
       const sim = new PlinkoSim();

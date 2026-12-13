@@ -121,18 +121,6 @@ export function collapse() {
   for (let i = 0; i < 26; i++) setTimeout(() => clink(0.6 + Math.random() * 0.4), i * 45 + Math.random() * 40);
 }
 
-/** Rising fanfare for the big win. */
-export function fanfare() {
-  if (!ctx) return;
-  const t = ctx.currentTime;
-  const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
-  notes.forEach((f, i) => {
-    tone(f, t + i * 0.09, 0.5, 'triangle', 0.18);
-    tone(f / 2, t + i * 0.09, 0.4, 'sawtooth', 0.04);
-  });
-  [1046.5, 1318.5, 1568].forEach(f => tone(f, t + 0.5, 1.4, 'triangle', 0.12));
-}
-
 /** Short tick for the win counter. */
 export function tick() {
   if (!ctx) return;
@@ -222,7 +210,6 @@ export function crash(vol = 0.35) {
   if (!ctx) return;
   const t = ctx.currentTime;
   noise(t, 1.8, vol, 9000, 3000, 'highpass');
-  const w = ctx.createGain(); w.gain.value = 1;
   noise(t, 1.8, vol * 0.6, 8000, 2500, 'highpass', verb);
 }
 
@@ -254,22 +241,6 @@ export function cannon() {
   const t = ctx.currentTime;
   tone(90, t, 0.25, 'sine', 0.7, 0.4);
   noise(t, 0.3, 0.5, 2500, 300);
-}
-
-/** Continuous sand pour: returns a stop function. */
-export function pour(): () => void {
-  if (!ctx) return () => {};
-  const c = ctx;
-  const len = c.sampleRate * 2;
-  const buf = c.createBuffer(1, len, c.sampleRate);
-  const ch = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
-  const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
-  const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2400; f.Q.value = 0.7;
-  const g = c.createGain(); g.gain.setValueAtTime(0, c.currentTime); g.gain.linearRampToValueAtTime(0.18, c.currentTime + 0.2);
-  src.connect(f).connect(g).connect(master);
-  src.start();
-  return () => { g.gain.linearRampToValueAtTime(0, c.currentTime + 0.3); src.stop(c.currentTime + 0.35); };
 }
 
 // ---------------------------------------------------------------------------

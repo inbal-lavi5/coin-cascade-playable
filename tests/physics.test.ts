@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { World, TABLE, pusherAt } from '../src/physics';
+import { World, TABLE, pusherAt } from '../src/sim/physics';
 
 describe('pusher', () => {
   it('moves between its limits', () => {
