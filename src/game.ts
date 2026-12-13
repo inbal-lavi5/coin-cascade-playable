@@ -270,9 +270,10 @@ export class Game {
     this.layoutHud();
     this.layoutBokeh();
     if (this.plinko) this.layoutPlinko();
-    const btnR = u * 4.2;
-    this.muteBtn.position.set(this.sign.x + this.sign.w / 2 - u * 4 - btnR, this.sign.y + this.sign.h / 2);
-    this.muteBtn.scale.set(btnR / 40);
+    // Sits inside the sign's dark inner panel, clear of the bulbs around the edge.
+    const btn = Math.min(u * 7.5, this.sign.h * 0.42);
+    this.muteBtn.position.set(this.sign.x + this.sign.w / 2 - u * 4.5 - btn / 2, this.sign.y + this.sign.h / 2);
+    this.muteBtn.scale.set(btn / 76);
     // keep win banners centred after a rotation
     if (this.banner) this.banner.position.set(w / 2, h * 0.45);
     if (this.rays) this.rays.position.set(w / 2, h * 0.45);
@@ -1025,7 +1026,7 @@ export class Game {
     this.muteBtn.addChild(this.muteG);
     this.muteBtn.eventMode = 'static';
     this.muteBtn.cursor = 'pointer';
-    this.muteBtn.hitArea = new Rectangle(-50, -50, 100, 100);
+    this.muteBtn.hitArea = new Rectangle(-55, -55, 110, 110);
     this.muteBtn.on('pointerdown', e => {
       e.stopPropagation();
       sfx.unlockAudio();
@@ -1038,16 +1039,23 @@ export class Game {
   }
 
   private drawMute() {
+    // Drawn on a 100 x 100 grid around (0, 0), then scaled to the sign. Matches the sign: dark inset, gold rim, soft icon.
     const g = this.muteG, c = this.cfg.theme, m = sfx.isMuted();
     g.clear();
-    g.circle(0, 0, 40).fill({ color: 0x000000, alpha: 0.55 }).stroke({ width: 4, color: c.coin });
-    g.poly([-20, -9, -8, -9, 6, -22, 6, 22, -8, 9, -20, 9]).fill(0xffffff);
+    g.roundRect(-38, -38, 76, 76, 22).fill({ color: 0x000000, alpha: 0.35 });
+    g.roundRect(-38, -38, 76, 76, 22).stroke({ width: 3, color: c.coin, alpha: 0.9 });
+    g.roundRect(-34, -34, 68, 30, 16).fill({ color: 0xffffff, alpha: 0.06 });
+    const ink = m ? 0x9a8f99 : c.coinLight;
+    // speaker: rounded box + cone
+    g.roundRect(-22, -8, 12, 16, 3).fill(ink);
+    g.poly([-12, -8, 2, -19, 2, 19, -12, 8]).fill(ink);
+    g.circle(2, -17, 2).fill(ink); g.circle(2, 17, 2).fill(ink);
     if (m) {
-      g.moveTo(13, -10).lineTo(29, 10).stroke({ width: 5, color: c.hot, cap: 'round' });
-      g.moveTo(29, -10).lineTo(13, 10).stroke({ width: 5, color: c.hot, cap: 'round' });
+      g.moveTo(11, -8).lineTo(25, 8).stroke({ width: 5, color: c.hot, cap: 'round' });
+      g.moveTo(25, -8).lineTo(11, 8).stroke({ width: 5, color: c.hot, cap: 'round' });
     } else {
-      g.arc(6, 0, 14, -0.8, 0.8).stroke({ width: 4, color: 0xffffff, cap: 'round' });
-      g.arc(6, 0, 24, -0.8, 0.8).stroke({ width: 4, color: 0xffffff, cap: 'round' });
+      g.arc(4, 0, 11, -0.75, 0.75).stroke({ width: 4.5, color: ink, cap: 'round' });
+      g.arc(4, 0, 20, -0.8, 0.8).stroke({ width: 4.5, color: ink, alpha: 0.7, cap: 'round' });
     }
   }
 
