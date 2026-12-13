@@ -350,7 +350,7 @@
 ![אחרי](process/step10_cover_after.png)
 
 שמירה בגיט:
-`PENDING10`
+`0930a9b`
 
 ## שלב 11. קישור בין איץ׳ לגיטהאב
 
@@ -377,4 +377,4 @@
 ![אחרי](process/step11_readme_after.png)
 
 שמירה בגיט:
-`PENDING11`
+`0930a9b`
