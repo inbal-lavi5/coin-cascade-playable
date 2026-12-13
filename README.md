@@ -1,5 +1,7 @@
 # Coin Cascade: playable ad
 
+**▶ Play it in your browser: [itsinb5.itch.io/coin-cascade](https://itsinb5.itch.io/coin-cascade)**
+
 A playable-ad showcase: an original coin pusher mini game, built to the real ad-network rules.
 
 - One base ad and three variants, each changing one thing: new environment (a sunken ship under the sea), new mechanic (coin cannon), new mini game (a side-view peg board whose jackpot tilts the camera onto the pusher). All variants come from `src/config.ts`.
@@ -26,7 +28,7 @@ npm install
 npm run dev        # local dev server (add ?variant=mechanic etc.)
 npm test           # physics, peg board and tower pacing tests
 npm run build      # builds one variant to dist/index.html
-npm run build:all  # builds every variant to dist/ads/*.html plus a gallery page (dist/ads/index.html)
+npm run build:all  # builds every variant to dist/ads/*.html plus a gallery page (dist/ads/index.html), the same build that runs on itch.io
 ```
 
 ## Where things live

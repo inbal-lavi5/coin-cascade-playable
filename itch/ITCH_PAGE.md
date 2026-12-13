@@ -1,5 +1,9 @@
 # itch.io page: Coin Cascade
 
+העמוד באוויר:
+
+https://itsinb5.itch.io/coin-cascade
+
 ## מה יש בתיקייה הזאת
 
 | קובץ | מה הוא |

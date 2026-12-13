@@ -125,7 +125,9 @@ function compose(name: string, w: number, h: number, tex: Textures) {
     root.addChild(burst(tex, cx + w * 0.16, h * 0.58, 16, w * 0.3, w * 0.13, 21));
     root.addChild(sparkles(tex, w, h, 36, 4, w * 0.05), vignette(w, h, 1));
     const halo = new Graphics(); for (let i = 8; i >= 1; i--) halo.ellipse(cx, h * 0.25, w * 0.5 * i / 8, h * 0.2 * i / 8).fill({ color: 0x12030a, alpha: 0.09 }); root.addChild(halo);
-    const t = title('COIN\nCASCADE', w * 0.19); (t.style as any).lineHeight = w * 0.18; t.position.set(cx, h * 0.25); root.addChild(t);
+    // One Text per line: a gradient on a two-line Text wraps and leaves a pale strip under the first line.
+    const t1 = title('COIN', w * 0.19); t1.position.set(cx, h * 0.25 - w * 0.09); root.addChild(t1);
+    const t2 = title('CASCADE', w * 0.19); t2.position.set(cx, h * 0.25 + w * 0.09); root.addChild(t2);
   } else if (name === 'banner') {
     const cx = w / 2, cy = h * 0.5;
     root.addChild(backdrop(w, h, cx, cy, 1.4), rays(cx, cy, w, 26, 0.05), bokeh(w, h, 18, 7, 0.8));
