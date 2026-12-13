@@ -327,5 +327,5 @@
 ![אחרי: טלפון](process/step09_phone_after.png)
 
 שמירה בגיט:
-`STEP9_HASH`
+`c4acb43`
 
