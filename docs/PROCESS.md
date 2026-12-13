@@ -290,4 +290,4 @@
 ![אחרי: המבנה](process/step08_structure_after.png)
 
 שמירה בגיט:
-`STEP8_HASH`
+`c54eb48`
