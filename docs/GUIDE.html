@@ -77,6 +77,6 @@ gsap.to(tableGroup.scale, { y: 1, ease: &#x27;back.out(1.3)&#x27; });</pre></div
   if (!this.musicOn) sfx.startMusic();
 }</pre></div></div></div></section><section id="ch8"><div class="wrap"><h2>8. מדידה ובדיקות</h2><p class="lead">חברה שמריצה פרסומות צריכה לדעת איפה שחקנים נוטשים. וגם צריך לדעת ששינוי לא שבר כלום.</p><div class="grid"><div class="card"><h3>אירועים</h3><div style="margin:6px 0 10px"><span class="pill t-dev">● סאונד, בדיקות וכלים</span> <code>src/analytics.ts</code></div><p>כל פעולה חשובה נרשמת עם זמן. בלחיצה על המקש D רואים אותן בזמן אמת.</p><pre class="tree">track(&#x27;tower_fall&#x27;, { taps: this.taps });</pre></div><div class="card"><h3>בדיקת קצב</h3><div style="margin:6px 0 10px"><span class="pill t-dev">● סאונד, בדיקות וכלים</span> <code>tests/tower.test.ts</code></div><p>מדמה שחקן שלוחץ, ומוודאת שהערימה נופלת אחרי ארבע עד שמונה לחיצות.</p><pre class="tree">expect(taps).toBeGreaterThanOrEqual(4);
 expect(taps).toBeLessThanOrEqual(8);</pre></div></div></div></section>
-<footer><div class="wrap">Coin Cascade · עודכן 13.12.2026 · שמירה בגיט: ראי יומן התהליך, שלב 8</div></footer>
+<footer><div class="wrap">Coin Cascade · עודכן 13.12.2026 · שמירה בגיט: ראי יומן התהליך, שלב 9</div></footer>
 </body>
 </html>

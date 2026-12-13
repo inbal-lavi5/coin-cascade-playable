@@ -56,6 +56,7 @@ A visual map of every file, with what it does and why it exists, is in
 | `src/mraid.ts` | Ad container hooks (ready, viewable, open store) |
 | `src/analytics.ts`, `src/debug.ts` | Event log and debug panel |
 | `tools/build-all.mjs` | Builds all variants, checks each is under 5 MB, writes the gallery |
+| `tools/art.html`, `tools/art.ts` | Renders the itch.io cover, banner and backgrounds with the game's own drawing code (`npm run dev`, then open `/tools/art.html?kind=cover&s=2`) |
 | `tests/` | Physics, peg board, and tower pacing (falls in 4 to 8 taps) |
 | `docs/` | `PROCESS.md` (process log, Hebrew), `GUIDE.html`, `FILES.html`, `RESEARCH.md`, `theme.css`, `process/` (log images), `images/` (README images) |
 | `itch/` | itch.io page texts, cover and screenshots. The upload zip is built locally and not in git |
