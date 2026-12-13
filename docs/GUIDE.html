@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coin Cascade: מדריך</title>
+<meta name="claude:search" content="A dark visual learning guide in Hebrew to how a playable ad works: timeline diagram, game loop, fake perspective, coin physics, the win moment, config-driven variants, synthesized sound and analytics, each with the real code. Similar to a code walkthrough.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="theme.css">
+<style>
+.card pre.tree{margin-top:10px;padding:12px;font-size:13px;line-height:1.6}
+</style>
+</head>
+<body>
+<nav aria-label="ניווט"><div class="wrap">
+<a class="page" aria-current="page" href="GUIDE.html">מדריך</a><a class="page" href="FILES.html">מפת קבצים</a><span class="sep"></span>
+<a href="#top">התחלה</a><a href="#map">ציר הזמן</a><a href="#ch1">פרסומת משחקית</a><a href="#ch2">הלולאה</a><a href="#ch3">פרספקטיבה מזויפת</a><a href="#ch4">הפיזיקה של המטבעות</a><a href="#ch5">רגע הזכייה</a><a href="#ch6">שלוש גרסאות מקובץ הגדרות אחד</a><a href="#ch7">סאונד בלי קבצים</a><a href="#ch8">מדידה ובדיקות</a>
+</div></nav>
+<section id="top" class="pagehead"><div class="wrap">
+<h1>איך הפרסומת עובדת</h1>
+<div class="project">Coin Cascade</div>
+<p class="lead">מדריך לימוד: כל חלק במשחק, מה הוא עושה, והקוד שמאחוריו.</p>
+<div class="legend"><span class="pill t-core">● קוד המשחק</span><span class="pill t-fx">● אפקטים</span><span class="pill t-dev">● סאונד, בדיקות וכלים</span><span class="pill t-cfg">● הגדרות</span><span class="pill t-doc">● תיעוד</span><span class="pill t-cut">● לפני, או למחיקה</span></div>
+</div></section>
+<section id="map"><div class="wrap"><h2>חמש עשרה שניות של פרסומת</h2><p class="lead">כל פרסומת משחקית בנויה כמו סיפור קצר: פתיחה שתופסת את העין, משחק קצר, רגע גדול, וכפתור.</p><div class="wide"><svg viewBox="0 0 1000 200" role="img" aria-label="ציר הזמן של הפרסומת">
+<g font-family="Rubik,sans-serif" text-anchor="middle">
+<rect x="20" y="40" width="170" height="70" rx="12" fill="#141a36" stroke="#9fb4ff" stroke-width="2.5"/><text x="105.0" y="72" fill="#9fb4ff" font-size="16" font-weight="700">פתיחה</text><text x="105.0" y="95" fill="#a9a1d6" font-size="12">ערימה על הקצה, יד, משפט</text>
+<rect x="200" y="40" width="300" height="70" rx="12" fill="#2c2410" stroke="#ffc94a" stroke-width="2.5"/><text x="350.0" y="72" fill="#ffc94a" font-size="16" font-weight="700">משחק</text><text x="350.0" y="95" fill="#a9a1d6" font-size="12">כל לחיצה מפילה מטבע</text>
+<rect x="510" y="40" width="90" height="70" rx="12" fill="#221d48" stroke="#ff5fa8" stroke-width="2.5"/><text x="555.0" y="72" fill="#ff5fa8" font-size="16" font-weight="700">הקפאה</text><text x="555.0" y="95" fill="#a9a1d6" font-size="12">0.6 שניות</text>
+<rect x="610" y="40" width="230" height="70" rx="12" fill="#221d48" stroke="#ff5fa8" stroke-width="2.5"/><text x="725.0" y="72" fill="#ff5fa8" font-size="16" font-weight="700">קריסה וזכייה</text><text x="725.0" y="95" fill="#a9a1d6" font-size="12">BIG · MEGA · EPIC</text>
+<rect x="850" y="40" width="130" height="70" rx="12" fill="#0f2a26" stroke="#5fe0c8" stroke-width="2.5"/><text x="915.0" y="72" fill="#5fe0c8" font-size="16" font-weight="700">מסך סיום</text><text x="915.0" y="95" fill="#a9a1d6" font-size="12">כפתור הורדה</text>
+<g fill="#a9a1d6" font-size="12"><text x="20" y="140">0</text><text x="200" y="140">בערך 2</text><text x="510" y="140">בערך 6</text><text x="610" y="140">6.6</text><text x="850" y="140">בערך 13</text></g>
+<text x="500" y="178" fill="#a9a1d6" font-size="12">הזמנים בשניות, מהרצה אוטומטית של פרסומת הבסיס</text>
+</g></svg></div></div></section>
+<section id="ch1"><div class="wrap"><h2>1. פרסומת משחקית: משחק קטן בקובץ אחד</h2><p class="lead">רשתות הפרסום מציגות משחק קצר בתוך אפליקציה אחרת. הכללים שלהן קובעים איך כל הפרויקט בנוי.</p><div class="grid"><div class="card"><h3>קובץ אחד</h3><div style="margin:6px 0 10px"><span class="pill t-cfg">● הגדרות</span> <code>vite.config.ts</code></div><p>כל הקוד, הגופן והתמונות נארזים לתוך קובץ אחד. בלי בקשות לרשת, ומתחת לחמישה מגה. אצלנו כל גרסה שוקלת בערך 0.7 מגה.</p><pre class="tree">// vite.config.ts
+plugins: [viteSingleFile()]</pre></div><div class="card"><h3>מתחילים רק כשרואים</h3><div style="margin:6px 0 10px"><span class="pill t-cfg">● הגדרות</span> <code>src/mraid.ts</code></div><p>הרשת אומרת לפרסומת מתי היא מוצגת. רק אז מתחיל השעון, ורק אז מותר להתחיל סאונד.</p><pre class="tree">// main.ts
+onAdReady(() =&gt; game.start());</pre></div><div class="card"><h3>החנות נפתחת רק מכפתור</h3><div style="margin:6px 0 10px"><span class="pill t-core">● קוד המשחק</span> <code>src/ui/hud.ts</code></div><p>אסור לפתוח את החנות באמצע המשחק. רק לחיצה על הכפתור במסך הסיום עושה את זה.</p><pre class="tree">btn.on(&#x27;pointertap&#x27;, () =&gt; {
+  track(&#x27;cta_click&#x27;);
+  openStore(cfg.store.ios, cfg.store.android);
+});</pre></div></div></div></section><section id="ch2"><div class="wrap"><h2>2. הלולאה: מה קורה בכל פריים</h2><p class="lead">שישים פעם בשנייה המשחק מקדם את הפיזיקה, מזיז את הציורים, ומעדכן את המצלמה. כל השאר נבנה סביב הפונקציה הזו.</p><div class="grid"><div class="card"><h3>צעד קבוע לפיזיקה</h3><div style="margin:6px 0 10px"><span class="pill t-core">● קוד המשחק</span> <code>src/game.ts</code></div><p>הפיזיקה מתקדמת בצעדים קבועים של מאה עשרים בשנייה, בלי קשר לקצב המסך. כך התוצאה זהה בטלפון חלש ובמחשב חזק.</p><pre class="tree">this.acc += dt;
+while (this.acc &gt;= STEP) {
+  world.step(STEP);
+  this.acc -= STEP;
+}</pre></div><div class="card"><h3>הזמן יכול להאט</h3><div style="margin:6px 0 10px"><span class="pill t-core">● קוד המשחק</span> <code>src/game.ts</code></div><p>לפני הקריסה כל העולם קופא לחצי שנייה. זה נעשה עם מכפיל זמן אחד, בלי לגעת בפיזיקה עצמה.</p><pre class="tree">const dt = rawDt * this.timeScale;
+if (!this.frozen) this.acc += dt;</pre></div><div class="card"><h3>מצלמה ורעידה</h3><div style="margin:6px 0 10px"><span class="pill t-core">● קוד המשחק</span> <code>src/game.ts</code></div><p>המצלמה היא שכבה אחת שאפשר לקרב ולהזיז. הרעידה דועכת מעצמה בכל פריים.</p><pre class="tree">this.shakeAmt *= Math.pow(0.002, rawDt);
+this.cam.position.set(fx + rnd() * shake, fy + rnd() * shake);
+this.cam.scale.set(zoom);</pre></div></div></div></section><section id="ch3"><div class="wrap"><h2>3. פרספקטיבה מזויפת</h2><p class="lead">השולחן מצויר כמו במבט מלמעלה ומקדימה, אבל אין כאן מנוע תלת־ממד. הצד הרחוק פשוט מצויר קטן יותר.</p><div class="grid"><div class="card"><h3>שלוש שורות של מתמטיקה</h3><div style="margin:6px 0 10px"><span class="pill t-core">● קוד המשחק</span> <code>src/game.ts</code></div><p>הפיזיקה חושבת על שולחן שטוח, במטרים. בציור, כל נקודה מוקטנת לפי המרחק שלה מהשחקן.</p><svg viewBox="0 0 420 220" role="img" aria-label="פרספקטיבה מזויפת"><g font-family="Rubik,sans-serif" font-size="12" text-anchor="middle">
+<polygon points="150,20 270,20 330,200 90,200" fill="#2c2410" stroke="#ffc94a" stroke-width="2.5"/>
+<line x1="132" y1="80" x2="288" y2="80" stroke="#6c62b8"/><line x1="112" y1="140" x2="308" y2="140" stroke="#6c62b8"/>
+<text x="210" y="14" fill="#a9a1d6">הצד הרחוק: 72%</text><text x="210" y="216" fill="#a9a1d6">הצד הקרוב: 100%</text></g></svg><pre class="tree">scale = 0.72 + 0.28 * (y / L)
+screenX = cx + x * k * scale
+screenY = top + y * k * fore</pre></div><div class="card"><h3>סדר ציור</h3><div style="margin:6px 0 10px"><span class="pill t-core">● קוד המשחק</span> <code>src/game.ts</code></div><p>מטבע קרוב יותר צריך להסתיר מטבע רחוק. כל מטבע מקבל עומק לפי המרחק שלו, והמנוע ממיין לבד.</p><pre class="tree">s.zIndex = d.y;  // far = drawn first</pre></div></div></div></section><section id="ch4"><div class="wrap"><h2>4. הפיזיקה של המטבעות</h2><p class="lead">פיזיקה פשוטה שכתבנו בעצמנו: עיגולים שמחליקים על שולחן, נדחפים, ונופלים מהקצה.</p><div class="grid"><div class="card"><h3>חיכוך</h3><div style="margin:6px 0 10px"><span class="pill t-core">● קוד המשחק</span> <code>src/sim/physics.ts</code></div><p>כל מטבע מאט קצת בכל צעד, כמו מטבע אמיתי על שולחן.</p><pre class="tree">const drag = Math.exp(-6 * dt);
+d.vx *= drag; d.vy *= drag;</pre></div><div class="card"><h3>המגש הדוחף</h3><div style="margin:6px 0 10px"><span class="pill t-core">● קוד המשחק</span> <code>src/sim/physics.ts</code></div><p>שום מטבע לא יכול לעמוד מאחורי הקצה של המגש. כשהמגש זז קדימה, הוא דוחף את כולם.</p><pre class="tree">if (d.y &lt; pusher.front + d.r) {
+  d.y = pusher.front + d.r;
+  d.vy = Math.max(d.vy, pusher.vel);
+}</pre></div><div class="card"><h3>התנגשות</h3><div style="margin:6px 0 10px"><span class="pill t-core">● קוד המשחק</span> <code>src/sim/physics.ts</code></div><p>כששני מטבעות חופפים, מפרידים ביניהם לפי המשקל. הערימה כבדה פי שבעה ממטבע.</p><pre class="tree">a.x -= nx * push * ia / sum;
+b.x += nx * push * ib / sum;</pre></div><div class="card"><h3>עזרה לשחקן</h3><div style="margin:6px 0 10px"><span class="pill t-core">● קוד המשחק</span> <code>src/game.ts</code></div><p>פרסומת חייבת להגיע לרגע הגדול מהר. כל לחיצה דוחפת את הערימה קצת קדימה, כך שהיא נופלת אחרי בערך שש לחיצות. בדיקה אוטומטית שומרת על זה.</p><pre class="tree">tw.vy += (7 / tapsToCollapse) * 0.75;</pre></div></div></div></section><section id="ch5"><div class="wrap"><h2>5. רגע הזכייה</h2><p class="lead">הרגע שכל הפרסומת בנויה סביבו: הקפאה, קריסה, ושלושה שלבי זכייה שכל אחד גדול מהקודם.</p><div class="grid"><div class="card" style="grid-column:1/-1"><h3>ציר הזמן</h3><div class="wide"><svg viewBox="0 0 1000 150" role="img" aria-label="ציר הזמן של רגע הזכייה"><g font-family="Rubik,sans-serif" text-anchor="middle" font-size="13">
+<line x1="30" y1="70" x2="970" y2="70" stroke="#6c62b8" stroke-width="2"/>
+<circle cx="30" cy="70" r="9" fill="#ff6b6b"/><text x="30" y="45" fill="#ff6b6b" font-weight="700">הערימה עוברת</text><text x="30" y="100" fill="#a9a1d6">הקפאה, זום</text><text x="30" y="118" fill="#a9a1d6">0</text><circle cx="117.0" cy="70" r="9" fill="#ff5fa8"/><text x="117.0" y="45" fill="#ff5fa8" font-weight="700">קריסה</text><text x="117.0" y="100" fill="#a9a1d6">בום, גל הדף</text><text x="117.0" y="118" fill="#a9a1d6">0.6</text><circle cx="218.5" cy="70" r="9" fill="#ffc94a"/><text x="218.5" y="45" fill="#ffc94a" font-weight="700">BIG WIN</text><text x="218.5" y="100" fill="#a9a1d6">מונה, גשם</text><text x="218.5" y="118" fill="#a9a1d6">1.3</text><circle cx="392.5" cy="70" r="9" fill="#ffc94a"/><text x="392.5" y="45" fill="#ffc94a" font-weight="700">MEGA WIN</text><text x="392.5" y="100" fill="#a9a1d6">גדול יותר</text><text x="392.5" y="118" fill="#a9a1d6">2.5</text><circle cx="566.5" cy="70" r="9" fill="#ffc94a"/><text x="566.5" y="45" fill="#ffc94a" font-weight="700">EPIC WIN</text><text x="566.5" y="100" fill="#a9a1d6">הכי גדול</text><text x="566.5" y="118" fill="#a9a1d6">3.7</text><circle cx="958.0" cy="70" r="9" fill="#5fe0c8"/><text x="958.0" y="45" fill="#5fe0c8" font-weight="700">מסך סיום</text><text x="958.0" y="100" fill="#a9a1d6">כפתור</text><text x="958.0" y="118" fill="#a9a1d6">7.0</text>
+</g></svg></div></div><div class="card"><h3>הקפאה לפני הקריסה</h3><div style="margin:6px 0 10px"><span class="pill t-fx">● אפקטים</span> <code>src/view/winMoment.ts</code></div><p>הדרך הכי חזקה להגדיל רגע היא לעצור רגע לפניו. העולם קופא, המצלמה מתקרבת, והמוזיקה נעלמת.</p><pre class="tree">this.frozen = true;
+sfx.heartbeat(); sfx.riser(0.6);
+gsap.to(camState, { zoom: 1.3, fx: tower.x });
+gsap.delayedCall(0.6, () =&gt; topple(this));</pre></div><div class="card"><h3>שלבי זכייה</h3><div style="margin:6px 0 10px"><span class="pill t-fx">● אפקטים</span> <code>src/view/winMoment.ts</code></div><p>כל שלב מוסיף כותרת, צליל, רעידה וגשם מטבעות, וכל אחד חזק יותר מהקודם.</p><pre class="tree">gsap.delayedCall(0.7, () =&gt; showTier(game, 0));
+gsap.delayedCall(1.9, () =&gt; showTier(game, 1));
+gsap.delayedCall(3.1, () =&gt; showTier(game, 2));</pre></div><div class="card"><h3>מעיכה ומתיחה</h3><div style="margin:6px 0 10px"><span class="pill t-fx">● אפקטים</span> <code>src/game.ts</code></div><p>מטבע שנופל נמתח, ונמעך כשהוא נוחת. עיקרון בסיסי מאנימציה שנותן תחושה של משקל.</p><pre class="tree">s.scale.set(t * 1.6, t * 2.6);   // falling
+gsap.fromTo(s.scale, { x: t * 1.3, y: t * 0.6 },
+  { x: t, y: t, ease: &#x27;elastic.out(1.2, 0.4)&#x27; });</pre></div></div></div></section><section id="ch6"><div class="wrap"><h2>6. שלוש גרסאות מקובץ הגדרות אחד</h2><p class="lead">כל גרסה משנה דבר אחד בלבד, כמו בבדיקה אמיתית. הקוד זהה, ורק ההגדרות שונות.</p><div class="grid"><div class="card"><h3>הגדרה אחת לכל גרסה</h3><div style="margin:6px 0 10px"><span class="pill t-cfg">● הגדרות</span> <code>src/config.ts</code></div><p>הגרסה של הים מעתיקה את הבסיס ומחליפה רק צבעים ועולם.</p><pre class="tree">environment: {
+  ...baseConfig,
+  world: &#x27;sea&#x27;,
+  theme: { bg: 0x021018, accent: 0x37e0ff, ... },
+}</pre></div><div class="card"><h3>כלי שבונה הכול</h3><div style="margin:6px 0 10px"><span class="pill t-dev">● סאונד, בדיקות וכלים</span> <code>tools/build-all.mjs</code></div><p>פקודה אחת בונה את ארבע הגרסאות, בודקת את הגודל של כל אחת, ויוצרת דף השוואה.</p><pre class="tree">npm run build:all</pre></div><div class="card"><h3>מעבר מצלמה במיני־משחק</h3><div style="margin:6px 0 10px"><span class="pill t-core">● קוד המשחק</span> <code>src/modes/plinko.ts</code></div><p>בפגיעה בקופה, לוח היתדות "מתקפל" והשולחן "נפתח" מהקצה שלו. זה נראה כמו סיבוב מצלמה, אבל זו רק מתיחה של שתי שכבות.</p><pre class="tree">gsap.to(plinkoLayer.scale, { y: 0.04 });
+tableGroup.scale.y = 0.04;
+gsap.to(tableGroup.scale, { y: 1, ease: &#x27;back.out(1.3)&#x27; });</pre></div></div></div></section><section id="ch7"><div class="wrap"><h2>7. סאונד בלי קבצים</h2><p class="lead">כל צליל נוצר בקוד ברגע שמשמיעים אותו. אין קבצי סאונד, אז הפרסומת קטנה יותר.</p><div class="grid"><div class="card"><h3>צליל מטבע</h3><div style="margin:6px 0 10px"><span class="pill t-dev">● סאונד, בדיקות וכלים</span> <code>src/audio.ts</code></div><p>כמה צלילים גבוהים קצרים ביחד, ביחסים לא שלמים, נשמעים כמו מתכת.</p><pre class="tree">for (const [ratio, v] of [[1,.18],[1.48,.12],[2.27,.08]])
+  tone(base * ratio, t, 0.1, &#x27;sine&#x27;, v);</pre></div><div class="card"><h3>רק אחרי נגיעה</h3><div style="margin:6px 0 10px"><span class="pill t-dev">● סאונד, בדיקות וכלים</span> <code>src/game.ts</code></div><p>דפדפנים לא מרשים להשמיע צליל לפני שהמשתמש נגע במסך. לכן המוזיקה מתחילה בלחיצה הראשונה.</p><pre class="tree">firstInput() {
+  sfx.unlockAudio();
+  if (!this.musicOn) sfx.startMusic();
+}</pre></div></div></div></section><section id="ch8"><div class="wrap"><h2>8. מדידה ובדיקות</h2><p class="lead">חברה שמריצה פרסומות צריכה לדעת איפה שחקנים נוטשים. וגם צריך לדעת ששינוי לא שבר כלום.</p><div class="grid"><div class="card"><h3>אירועים</h3><div style="margin:6px 0 10px"><span class="pill t-dev">● סאונד, בדיקות וכלים</span> <code>src/analytics.ts</code></div><p>כל פעולה חשובה נרשמת עם זמן. בלחיצה על המקש D רואים אותן בזמן אמת.</p><pre class="tree">track(&#x27;tower_fall&#x27;, { taps: this.taps });</pre></div><div class="card"><h3>בדיקת קצב</h3><div style="margin:6px 0 10px"><span class="pill t-dev">● סאונד, בדיקות וכלים</span> <code>tests/tower.test.ts</code></div><p>מדמה שחקן שלוחץ, ומוודאת שהערימה נופלת אחרי ארבע עד שמונה לחיצות.</p><pre class="tree">expect(taps).toBeGreaterThanOrEqual(4);
+expect(taps).toBeLessThanOrEqual(8);</pre></div></div></div></section>
+<footer><div class="wrap">Coin Cascade · עודכן 13.12.2026 · שמירה בגיט: ראי יומן התהליך, שלב 8</div></footer>
+</body>
+</html>

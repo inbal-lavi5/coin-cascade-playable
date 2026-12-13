@@ -13,7 +13,13 @@ A playable-ad showcase: an original coin pusher mini game, built to the real ad-
 - Event tracking (`ad_start`, `first_tap`, `tap`, `coin_win`, `tower_fall`, `endcard_shown`, `cta_click`);
   press **D** or add `?debug` to the URL to see them live.
 
-## Run
+![Epic win in the base ad](docs/images/base-epic-win.png)
+
+| Sea world | Coin cannon | Peg board |
+| --- | --- | --- |
+| ![Environment variant](docs/images/sea-epic-win.png) | ![Mechanic variant](docs/images/cannon-aim.png) | ![Mini game variant](docs/images/peg-board.png) |
+
+## Run it
 
 ```
 npm install
@@ -23,7 +29,11 @@ npm run build      # builds one variant to dist/index.html
 npm run build:all  # builds every variant to dist/ads/*.html plus a gallery page (dist/ads/index.html)
 ```
 
-## Code map
+## Where things live
+
+A visual map of every file, with what it does and why it exists, is in
+`docs/FILES.html`. How the game works, with the code behind each part, is in
+`docs/GUIDE.html`. In short:
 
 | File | What it does |
 |---|---|
@@ -45,9 +55,11 @@ npm run build:all  # builds every variant to dist/ads/*.html plus a gallery page
 | `src/audio.ts` | Synthesized sound effects, music sequencer, reverb |
 | `src/mraid.ts` | Ad container hooks (ready, viewable, open store) |
 | `src/analytics.ts`, `src/debug.ts` | Event log and debug panel |
-| `scripts/build-all.mjs` | Builds all variants, checks each is under 5 MB, writes the gallery |
+| `tools/build-all.mjs` | Builds all variants, checks each is under 5 MB, writes the gallery |
 | `tests/` | Physics, peg board, and tower pacing (falls in 4 to 8 taps) |
+| `docs/` | `PROCESS.md` (process log, Hebrew), `GUIDE.html`, `FILES.html`, `RESEARCH.md`, `theme.css`, `process/` (log images), `images/` (README images) |
+| `itch/` | itch.io page texts, cover and screenshots. The upload zip is built locally and not in git |
 
 Stack: TypeScript, PixiJS 8, GSAP, Vite with vite-plugin-singlefile, Vitest. All free.
 
-See `docs/PROCESS.md` for how the project evolved with feedback, and `docs/ad-research.md` for the playable-ad research behind the design.
+See `docs/PROCESS.md` for how the project evolved with feedback, and `docs/RESEARCH.md` for the playable-ad research behind the design.
