@@ -402,3 +402,4 @@
 ![אחרי](process/step12_filesmap_after.png)
 
 שמירה בגיט:
+`8b972ae`
