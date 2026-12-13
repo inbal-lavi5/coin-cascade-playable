@@ -38,7 +38,7 @@ button:focus-visible{outline:2px solid #3df5c4}
 button.on{border-color:#ffc83d;background:#3a0f1d}
 button b{display:block;color:#ffe08a}button span{font-size:14px;color:#d9b8b8}
 main{display:grid;place-items:center;padding:20px;gap:10px}
-.phone{width:min(390px,92vw);aspect-ratio:390/780;border-radius:36px;border:10px solid #000;box-shadow:0 0 0 2px #5a1c2c,0 30px 80px #0008;overflow:hidden;background:#000}
+.phone{width:min(390px,92vw,calc((100vh - 120px) / 2));aspect-ratio:390/780;border-radius:36px;border:10px solid #000;box-shadow:0 0 0 2px #5a1c2c,0 30px 80px #0008;overflow:hidden;background:#000}
 iframe{width:100%;height:100%;border:0;display:block}
 .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 .row button{padding:8px 14px;font-size:14px}
@@ -51,6 +51,6 @@ iframe{width:100%;height:100%;border:0;display:block}
 const f=document.getElementById('f');const ph=document.querySelector('.phone');
 document.querySelectorAll('aside button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('aside button').forEach(x=>x.classList.remove('on'));b.classList.add('on');f.src=b.dataset.v+'.html';}));
 document.getElementById('replay').addEventListener('click',()=>{f.src=f.src;});
-let land=false;document.getElementById('rot').addEventListener('click',()=>{land=!land;ph.style.aspectRatio=land?'780/390':'390/780';ph.style.width=land?'min(780px,92vw)':'min(390px,92vw)';});
+let land=false;document.getElementById('rot').addEventListener('click',()=>{land=!land;ph.style.aspectRatio=land?'780/390':'390/780';ph.style.width=land?'min(780px,92vw)':'min(390px,92vw,calc((100vh - 120px) / 2))';});
 }</script></body></html>`);
 console.log('gallery: dist/ads/index.html');
