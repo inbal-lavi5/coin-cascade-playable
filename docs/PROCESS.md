@@ -445,4 +445,4 @@
 ![אחרי](process/step13_sound_after.png)
 
 שמירה בגיט:
-`PENDING13`
+`cddb0c1`
