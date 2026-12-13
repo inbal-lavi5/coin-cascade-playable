@@ -21,10 +21,10 @@ export function drawBackground(game: Game) {
     return;
   }
   // spotlight cone from above onto the machine
-  g.poly([w / 2 - w * 0.12, 0, w / 2 + w * 0.12, 0, w / 2 + w * 0.6, h, w / 2 - w * 0.6, h]).fill({ color: c.coinLight, alpha: 0.05 });
-  g.poly([w / 2 - w * 0.06, 0, w / 2 + w * 0.06, 0, w / 2 + w * 0.35, h, w / 2 - w * 0.35, h]).fill({ color: c.coinLight, alpha: 0.05 });
+  g.poly([game.cx - w * 0.12, 0, game.cx + w * 0.12, 0, game.cx + w * 0.6, h, game.cx - w * 0.6, h]).fill({ color: c.coinLight, alpha: 0.05 });
+  g.poly([game.cx - w * 0.06, 0, game.cx + w * 0.06, 0, game.cx + w * 0.35, h, game.cx - w * 0.35, h]).fill({ color: c.coinLight, alpha: 0.05 });
   // floor glow under the machine
-  g.ellipse(w / 2, game.tray.floor + game.u * 6, (game.tray.right - game.tray.left) * 0.75, game.u * 9).fill({ color: c.coin, alpha: 0.12 });
+  g.ellipse(game.cx, game.tray.floor + game.u * 6, (game.tray.right - game.tray.left) * 0.75, game.u * 9).fill({ color: c.coin, alpha: 0.12 });
 }
 
 export function buildBokeh(game: Game) {

@@ -90,7 +90,7 @@ export function showTier(game: Game, tier: number, add = TIER_WIN[tier]) {
   gsap.to(t, { rotation: 0.05, yoyo: true, repeat: -1, duration: 0.3, ease: 'sine.inOut' });
   game.shakeAmt = Math.max(game.shakeAmt, u * (2 + tier * 1.5));
   colorFlash(game, fills[tier] ?? c.coin, 0.25);
-  burst(game, game.w / 2, game.sy(TABLE.L), 25 + tier * 15);
+  burst(game, game.cx, game.sy(TABLE.L), 25 + tier * 15);
   rain(game, 25 + tier * 20);
   let last = 0;
   gsap.to(game.win, {

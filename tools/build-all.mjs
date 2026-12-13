@@ -41,8 +41,8 @@ main{display:flex;flex-direction:column;align-items:center;justify-content:cente
 iframe{width:100%;height:100%;border:0;display:block}
 .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 .row button{padding:8px 14px;font-size:14px}
-@media(max-width:760px){body{grid-template-columns:minmax(0,1fr);min-height:0}aside{padding:8px;flex-direction:row;flex-wrap:wrap;justify-content:center;gap:6px}aside h1,aside p,aside button span{display:none}aside button{display:inline-block;padding:6px 10px;font-size:13px}main{min-height:0;padding:8px}.phone{width:min(92vw,calc((100vh - 150px) / 2))!important}}
-@media(max-height:500px) and (min-width:761px){body{grid-template-columns:minmax(0,190px) minmax(0,1fr)}aside{padding:8px;gap:6px}aside h1,aside p,aside button span{display:none}aside button{display:inline-block;padding:6px 10px;font-size:13px}main{min-height:0;padding:8px}main{min-height:100vh}.phone{width:min(92vw,calc((100vh - 70px) / 2))!important}.row button{padding:4px 10px}}
+@media(max-width:760px){body{grid-template-columns:minmax(0,1fr);min-height:0}aside{padding:8px;flex-direction:row;flex-wrap:wrap;justify-content:center;gap:6px}aside h1,aside p,aside button span{display:none}aside button{display:inline-block;padding:6px 10px;font-size:13px}main{min-height:0;padding:8px}}
+@media(max-height:500px) and (min-width:761px){body{grid-template-columns:minmax(0,190px) minmax(0,1fr)}aside{padding:8px;gap:6px}aside h1,aside p,aside button span{display:none}aside button{display:inline-block;padding:6px 10px;font-size:13px}main{min-height:0;padding:8px}main{min-height:100vh}.row button{padding:4px 10px}}
 </style></head><body>
 <aside><h1>Coin Cascade</h1><p>One base playable ad and three variants to test against it. Each is a single HTML file under 5 MB.</p>${buttons}
 <p style="margin-top:8px">Press D inside the ad to see its tracked events.</p></aside>
@@ -52,6 +52,12 @@ iframe{width:100%;height:100%;border:0;display:block}
 const f=document.getElementById('f');const ph=document.querySelector('.phone');
 document.querySelectorAll('aside button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('aside button').forEach(x=>x.classList.remove('on'));b.classList.add('on');f.src=b.dataset.v+'.html';}));
 document.getElementById('replay').addEventListener('click',()=>{f.src=f.src;});
-let land=false;document.getElementById('rot').addEventListener('click',()=>{land=!land;ph.style.aspectRatio=land?'780/390':'390/780';ph.style.width=land?'min(92vw,calc((100vh - 110px) * 2),1100px)':'min(92vw,calc((100vh - 110px) / 2))';});
+let land=false;const m=document.querySelector('main'),row=document.querySelector('.row');
+// Fit the phone (portrait or landscape) inside the free space of <main>, keeping its shape.
+function fit(){const cs=getComputedStyle(m);const aw=m.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
+const ah=window.innerHeight-m.offsetTop-row.offsetHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-parseFloat(cs.rowGap||'14')-2;
+const r=land?2:0.5;let w=Math.min(aw,ah*r,land?1100:440);ph.style.width=w+'px';ph.style.height=(w/r)+'px';ph.style.aspectRatio='auto';}
+document.getElementById('rot').addEventListener('click',()=>{land=!land;fit();});
+addEventListener('resize',fit);fit();
 }</script></body></html>`);
 console.log('gallery: dist/ads/index.html');

@@ -187,7 +187,9 @@ export class Game {
       this.k = Math.min((w * 0.5) / TABLE.W, avail / (TABLE.L * this.fore));
       this.top = tableTop;
     }
-    this.cx = w / 2;
+    // Landscape: the machine sits left of centre and the hint/cannon get a real column on the right.
+    this.cx = this.wide ? Math.max(w * 0.37, (TABLE.W / 2) * this.k + u * 10) : w / 2;
+    this.sign.x = this.cx;
     const { W, L } = TABLE;
     const pad = u * 3;
     this.tray = { left: this.sx(-W / 2, L) - pad, right: this.sx(W / 2, L) + pad, top: this.sy(L) + u * 2, floor: this.sy(L) + trayH - u * 2 };
@@ -202,9 +204,9 @@ export class Game {
     layoutBokeh(this);
     if (this.plinko) layoutPlinko(this);
     // Sits inside the sign's dark inner panel, clear of the bulbs around the edge.
-    const btn = Math.min(u * 7.5, this.sign.h * 0.42);
-    this.muteBtn.position.set(this.sign.x + this.sign.w / 2 - u * 4.5 - btn / 2, this.sign.y + this.sign.h / 2);
-    this.muteBtn.scale.set(btn / 76);
+    const btn = Math.min(u * 11, this.sign.h * 0.62);
+    this.muteBtn.position.set(this.sign.x + this.sign.w / 2 - u * 4 - btn / 2, this.sign.y + this.sign.h / 2);
+    this.muteBtn.scale.set(btn / 80);
     // keep win banners centred after a rotation
     if (this.banner) this.banner.position.set(w / 2, h * 0.45);
     if (this.rays) this.rays.position.set(w / 2, h * 0.45);

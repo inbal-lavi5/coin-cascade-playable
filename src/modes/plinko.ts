@@ -30,7 +30,7 @@ export function layoutPlinko(game: Game) {
   const bottom = game.tray.floor + u * 2;
   const width = game.tray.right - game.tray.left;
   const s = Math.min(width / 10.8, (bottom - top) / 14.8);
-  game.board2 = { x: game.w / 2, y: top + ((bottom - top) - 14 * s) / 2, s };
+  game.board2 = { x: game.cx, y: top + ((bottom - top) - 14 * s) / 2, s };
   const g = game.boardG;
   g.clear();
   const x0 = bx(game, -5.4), y0 = by(game, -0.4), bw = 10.8 * s, bh = 14.8 * s;
@@ -140,16 +140,16 @@ export function jackpot(game: Game) {
   gsap.to(game.win, { value: game.win.value + 1000, duration: 0.8 });
   // camera tilt: the board folds away from the top, the table unfolds from its back edge
   const pb = by(game, BOARD.H);
-  game.plinkoLayer.pivot.set(game.w / 2, pb);
-  game.plinkoLayer.position.set(game.w / 2, pb);
+  game.plinkoLayer.pivot.set(game.cx, pb);
+  game.plinkoLayer.position.set(game.cx, pb);
   gsap.to(game.plinkoLayer.scale, { y: 0.04, duration: 0.5, delay: 1.0, ease: 'power2.in' });
   gsap.to(game.plinkoLayer, { alpha: 0, duration: 0.2, delay: 1.35 });
   gsap.delayedCall(1.3, () => {
     sfx.whoosh();
     const tg = game.tableGroup;
     tg.visible = true;
-    tg.pivot.set(game.w / 2, game.sy(0));
-    tg.position.set(game.w / 2, game.sy(0));
+    tg.pivot.set(game.cx, game.sy(0));
+    tg.position.set(game.cx, game.sy(0));
     tg.scale.y = 0.04;
     gsap.to(tg.scale, { y: 1, duration: 0.7, ease: 'back.out(1.3)', onComplete: () => {
       tg.pivot.set(0, 0); tg.position.set(0, 0);

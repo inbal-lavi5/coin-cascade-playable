@@ -29,13 +29,15 @@ export function layoutHud(game: Game) {
   game.signTitle.position.set(s.x, s.y + s.h * 0.3);
   game.winText.position.set(s.x, s.y + s.h * 0.64);
   if (game.wide) {
-    const side = (game.tray.left - u * 8) / 2;
+    // Right-hand column between the machine and the screen edge.
+    const right = Math.max(game.tray.right, game.sign.x + game.sign.w / 2);
+    const colW = game.w - right - u * 6, colX = right + u * 3 + colW / 2;
     game.hook.style.wordWrap = true;
-    game.hook.style.wordWrapWidth = side * 1.7;
-    game.hook.style.fontSize = Math.min(u * 8, side / 3.5);
-    game.hookY = game.h * 0.5;
-    game.hook.position.set(game.w - side, game.hookY);
-    game.cannonPos = { x: game.w - side, y: game.h * 0.82 };
+    game.hook.style.wordWrapWidth = colW * 0.92;
+    game.hook.style.fontSize = Math.min(u * 8, colW / 7.5);
+    game.hookY = game.h * (game.cfg.mechanic === 'cannon' ? 0.4 : 0.5);
+    game.hook.position.set(colX, game.hookY);
+    game.cannonPos = { x: colX, y: game.h * 0.8 };
   } else {
     const cannon = game.cfg.mechanic === 'cannon';
     game.hook.style.wordWrap = cannon;
@@ -78,23 +80,25 @@ export function buildMute(game: Game) {
 }
 
 export function drawMute(game: Game) {
-  // Drawn on a 100 x 100 grid around (0, 0), then scaled to the sign. Matches the sign: dark inset, gold rim, soft icon.
+  // A gold coin button drawn on a 100 x 100 grid around (0, 0), then scaled to the sign.
+  // On: gold coin, dark speaker with two sound waves. Off: silver coin, speaker and a red cross.
   const g = game.muteG, c = game.cfg.theme, m = sfx.isMuted();
+  const rim = m ? 0x6f6878 : c.coinDark, face = m ? 0xb9b2c2 : c.coin, shine = m ? 0xe6e1ee : c.coinLight;
+  const ink = m ? 0x3b3543 : 0x4a2306;
   g.clear();
-  g.roundRect(-38, -38, 76, 76, 22).fill({ color: 0x000000, alpha: 0.35 });
-  g.roundRect(-38, -38, 76, 76, 22).stroke({ width: 3, color: c.coin, alpha: 0.9 });
-  g.roundRect(-34, -34, 68, 30, 16).fill({ color: 0xffffff, alpha: 0.06 });
-  const ink = m ? 0x9a8f99 : c.coinLight;
-  // speaker: rounded box + cone
-  g.roundRect(-22, -8, 12, 16, 3).fill(ink);
-  g.poly([-12, -8, 2, -19, 2, 19, -12, 8]).fill(ink);
-  g.circle(2, -17, 2).fill(ink); g.circle(2, 17, 2).fill(ink);
+  g.circle(0, 4, 40).fill({ color: 0x000000, alpha: 0.4 });      // drop shadow
+  g.circle(0, 0, 40).fill(rim);                                   // coin edge
+  g.circle(0, -2, 34).fill(face);                                 // coin face
+  g.circle(0, -2, 34).stroke({ width: 2.5, color: rim, alpha: 0.6 });
+  g.ellipse(-6, -18, 20, 9).fill({ color: shine, alpha: 0.55 });  // top shine
+  // speaker: one rounded shape (box + cone)
+  g.poly([-22, -10, -13, -10, 0, -21, 0, 17, -13, 6, -22, 6], true).fill(ink).stroke({ width: 4, color: ink, join: 'round' });
   if (m) {
-    g.moveTo(11, -8).lineTo(25, 8).stroke({ width: 5, color: c.hot, cap: 'round' });
-    g.moveTo(25, -8).lineTo(11, 8).stroke({ width: 5, color: c.hot, cap: 'round' });
+    g.moveTo(9, -11).lineTo(25, 5).stroke({ width: 6, color: c.hot, cap: 'round' });
+    g.moveTo(25, -11).lineTo(9, 5).stroke({ width: 6, color: c.hot, cap: 'round' });
   } else {
-    g.arc(4, 0, 11, -0.75, 0.75).stroke({ width: 4.5, color: ink, cap: 'round' });
-    g.arc(4, 0, 20, -0.8, 0.8).stroke({ width: 4.5, color: ink, alpha: 0.7, cap: 'round' });
+    g.arc(2, -2, 11, -0.85, 0.85).stroke({ width: 5, color: ink, cap: 'round' });
+    g.arc(2, -2, 21, -0.85, 0.85).stroke({ width: 5, color: ink, cap: 'round' });
   }
 }
 
